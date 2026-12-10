@@ -35,6 +35,26 @@ namespace DikteraTray
                     bmp.Save(Path.Combine(mapp, $"baren-{l.ToString().ToLower()}-{pct}.png"), ImageFormat.Png);
                     Klocka.Fast = 100;
                 }
+                // Mikrofonens besked i Baren, ett per fel (SFLABS-P2-101)
+                foreach (MikFel fel in Enum.GetValues(typeof(MikFel)))
+                {
+                    if (fel == MikFel.Ingen) continue;
+                    uint kod = fel switch { MikFel.Upptagen => 4u, MikFel.Saknas => 2u, MikFel.Format => 32u, MikFel.Annat => 1u, _ => 0u };
+                    var bar = new Baren { Besked = new MikBesked(fel, kod) };
+                    Klocka.Fast = 100; bar.Byt(BarLage.IngenMik); Klocka.Fast = 200;
+                    using var bmp = bar.Rita(s, out _);
+                    bmp.Save(Path.Combine(mapp, $"baren-mik-{fel.ToString().ToLower()}-{pct}.png"), ImageFormat.Png);
+                    Klocka.Fast = 100;
+                }
+                // Menyn vid högerklick, skisserna A, B och C (SFLABS-P2-101)
+                var mikar = new List<(int, string)> { (0, "Mikrofonmatris (Realtek Audio)"), (1, "Jabra Evolve2 65") };
+                foreach (MenyStil st in Enum.GetValues(typeof(MenyStil)))
+                {
+                    var meny = new Menyn(new MenyData("Redo", Utseende.PrickRedo, "F9", mikar, 0, "Mikrofonmatris (Realtek Audio)", "0.4.1")) { Stil = st };
+                    foreach (string? over in new[] { null, st == MenyStil.A ? "mik" : st == MenyStil.B ? "mik:1" : "inst" })
+                        using (var b = meny.Skiss(s, over))
+                            b.Save(Path.Combine(mapp, $"meny-{st.ToString().ToLower()}{(over == null ? "" : "-hover")}-{pct}.png"), ImageFormat.Png);
+                }
                 using (var cell = Cellen.RitaMedSkugga(new CellData("Redo", Utseende.PrickRedo, "F9", "Jabra Evolve2 65", "1 284 ord"), s, out _, out _))
                     cell.Save(Path.Combine(mapp, $"cellen-{pct}.png"), ImageFormat.Png);
                 var notis = new Notis();
@@ -417,6 +437,7 @@ namespace DikteraTray
         public string Version => "0.3.0";
         public string? NyVersion => null;
         public void HamtaNyVersion() { }
+        public double? Uppdaterar => null;
         public void StartaOmMotorn() { }
         public bool MotornStartar => false;
         public void VisaLogg() { }
@@ -436,5 +457,6 @@ namespace DikteraTray
             }
         }
         public void ProvaMik(bool pa) { }
+        public string? MikFelText => null;
     }
 }

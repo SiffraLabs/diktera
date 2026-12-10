@@ -23,6 +23,7 @@ namespace DikteraTray
         string Version { get; }
         string? NyVersion { get; }
         void HamtaNyVersion();
+        double? Uppdaterar { get; }   // 0–1 medan den nya versionen hämtas, null annars
         void StartaOmMotorn();
         bool MotornStartar { get; }
         void VisaLogg();
@@ -33,6 +34,7 @@ namespace DikteraTray
         string HamtatText { get; }
         bool Redo { get; }
         float MikNiva { get; }      // nivån från mikrofonprovet, 0–1
+        string? MikFelText { get; } // varför mikrofonen inte går att öppna, null när den går
         void ProvaMik(bool pa);
     }
 
@@ -410,9 +412,11 @@ namespace DikteraTray
                 if (vald) Niva(g, r.Right - 16 - 12 * 7 + 2, r.Y + 23, _niva.Nu);
                 Mal(r, mid);
             }
-            if (lista.Count == 1)
+            string? fel = _app.MikFelText;
+            if (fel != null)
             {
-                Txt(g, "Ingen mikrofon hittades. Anslut en, så syns den här.", 400, 12.5f, Utseende.Dampad, Px, y + 46 + 26);
+                using var ff = F(400, 12.5f);
+                Txt(g, Utseende.Kapa(g, fel, ff, w), 400, 12.5f, Utseende.Fel, Px, y + antal * 46 + 26);
             }
         }
 
@@ -617,8 +621,20 @@ namespace DikteraTray
                 var b = new RectangleF(Px, y, w, 62);
                 Fyll(g, b, 10, Utseende.Korall100);
                 Txt(g, $"Diktera {ny} finns", 600, 13.5f, Utseende.Marin, Px + 16, y + 26);
-                Txt(g, "Hämtas från GitHub. Dina ord och inställningar följer med.", 400, 12.5f, Utseende.Dampad, Px + 16, y + 44);
-                Knapp(g, "hamta", "Hämta", Px + w - 14, y + 15, true, hoger: true);
+                double? upp = _app.Uppdaterar;
+                if (upp == null)
+                {
+                    Txt(g, "Installeras med ett klick. Ord och inställningar följer med.", 400, 12.5f, Utseende.Dampad, Px + 16, y + 44);
+                    Knapp(g, "hamta", "Uppdatera", Px + w - 14, y + 15, true, hoger: true);
+                }
+                else
+                {
+                    string t = upp >= 1 ? "Installerar, Diktera startar om" : $"Hämtar {(int)Math.Round(upp.Value * 100)} %";
+                    Txt(g, t, 400, 12.5f, Utseende.Dampad, Px + 16, y + 44);
+                    var spar = new RectangleF(Px + w - 14 - 120, y + 29, 120, 4);
+                    Fyll(g, spar, 2, Utseende.Korall300);
+                    Fyll(g, new RectangleF(spar.X, spar.Y, Math.Max(4, spar.Width * (float)upp.Value), 4), 2, Utseende.Marin);
+                }
                 y += 62 + 14;
             }
             y += Rad(2) - Rad(1);

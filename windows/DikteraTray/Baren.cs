@@ -40,6 +40,7 @@ namespace DikteraTray
         public string Hamtat = "";         // "312 av 660 MB"
         public int Ord;
         public string App = "";
+        public MikBesked Besked { get; set; } = new MikBesked(MikFel.IngenMik, 0); // vad som är fel med mikrofonen i läget IngenMik
 
         private BarLage _lage = BarLage.Dold, _forra = BarLage.Dold;
         private double _bytt;
@@ -240,7 +241,7 @@ namespace DikteraTray
                 case BarLage.Laddar:
                     return start + T(LaddarRubrik(), f14) + (Hamtat.Length > 0 ? 5 + T("000 av 000 MB", f13) : 0) + slut;
                 case BarLage.IngenMik:
-                    return start + T("Ingen mikrofon", f14) + 5 + T("Anslut en", f13) + 14 + T("Välj", f125) + 22 + 9;
+                    return start + T(Besked.Rubrik, f14) + (Besked.Liten.Length > 0 ? 5 + T(Besked.Liten, f13) : 0) + 14 + T(Besked.Knapp, f125) + 22 + 9;
                 case BarLage.Motorn:
                     return start + T("Motorn svarar inte", f14) + 14 + T("Starta om", f125) + 22 + 9;
                 case BarLage.Fel:
@@ -475,8 +476,8 @@ namespace DikteraTray
                     using var f15 = Utseende.Typsnitt(700, 15);
                     float ub = Utseende.Bredd(g, "!", f15);
                     Utseende.Text(g, "!", f15, marin, 8 + (30 - ub) / 2, 28.4f + upp);
-                    string rubrik = l == BarLage.IngenMik ? "Ingen mikrofon" : l == BarLage.Motorn ? "Motorn svarar inte" : "Texten ligger i Urklipp";
-                    string liten = l == BarLage.IngenMik ? "Anslut en" : l == BarLage.Fel ? "Ctrl+V" : "";
+                    string rubrik = l == BarLage.IngenMik ? Besked.Rubrik : l == BarLage.Motorn ? "Motorn svarar inte" : "Texten ligger i Urklipp";
+                    string liten = l == BarLage.IngenMik ? Besked.Liten : l == BarLage.Fel ? "Ctrl+V" : "";
                     Utseende.Text(g, rubrik, f14, Rorelse.Alfa(Color.White, a), x, 28 + upp);
                     if (liten.Length > 0)
                         Utseende.Text(g, liten, f13, Rorelse.Alfa(Color.FromArgb(184, 255, 255, 255), a), x + Utseende.Bredd(g, rubrik, f14) + 5, 28 + upp);
@@ -497,9 +498,9 @@ namespace DikteraTray
             }
         }
 
-        private static string KnappText(BarLage l) => l == BarLage.IngenMik ? "Välj" : "Starta om";
+        private string KnappText(BarLage l) => l == BarLage.IngenMik ? Besked.Knapp : "Starta om";
 
-        private static RectangleF KnappRuta(Graphics g, BarLage l, float bredd)
+        private RectangleF KnappRuta(Graphics g, BarLage l, float bredd)
         {
             if (!HarKnapp(l)) return RectangleF.Empty;
             using var f125 = Utseende.Typsnitt(600, 12.5f);

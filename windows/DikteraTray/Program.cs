@@ -140,7 +140,6 @@ namespace DikteraTray
         }
 
         // --- Delegates ---
-        private delegate void WaveInProc(IntPtr hwi, uint uMsg, IntPtr dwInstance, IntPtr dwParam1, IntPtr dwParam2);
 
         // --- P/Invoke ---
         [DllImport("user32.dll", SetLastError = true)]
@@ -151,9 +150,6 @@ namespace DikteraTray
 
         [DllImport("winmm.dll", CharSet = CharSet.Unicode)]
         private static extern uint waveInGetDevCaps(IntPtr uDeviceID, out WAVEINCAPS pwic, uint cbwic);
-
-        [DllImport("winmm.dll")]
-        private static extern uint waveInOpen(out IntPtr hWaveIn, int uDeviceID, ref WAVEFORMATEX lpFormat, WaveInProc dwCallback, IntPtr dwInstance, uint dwFlags);
 
         [DllImport("winmm.dll")]
         private static extern uint waveInPrepareHeader(IntPtr hWaveIn, IntPtr lpWaveInHdr, uint uSize);
@@ -195,7 +191,10 @@ namespace DikteraTray
         private readonly object _logLock = new object();
         private readonly object _audioLock = new object();
 
-        private readonly WaveInProc _waveProc;
+        private readonly Mikrofonen.WaveInProc _waveProc;
+        private Omsamplare? _omsamplare;   // laptopmikrofoner som inte tar 16 kHz mono direkt (Mikrofonen.cs)
+        private MikBesked _mikBesked;      // senaste felet från mikrofonen, för Baren och mikrofonsidan
+        private long _ljudBytes;           // ljud till motorn i den här inspelningen (16 kHz mono), för loggen
         private Knappen? _knappen;
 
         private volatile bool _isRecording;
@@ -212,6 +211,7 @@ namespace DikteraTray
         private Icon? _iconRed;
         private SynchronizationContext? _uiCtx;
         private Cellen? _cellen;
+        private Menyn? _menyn;
         private Baren? _baren;
         private Fonstret? _fonster;
         private Valkommen? _valkommen;
@@ -241,6 +241,8 @@ namespace DikteraTray
         private string _hamtatText = "";
         private string? _nyVersion;
         private string _nyVersionSida = "https://github.com/SiffraLabs/diktera/releases/latest";
+        private Uppdatering.Release? _release;
+        private double? _uppdaterar;        // 0–1 medan den nya versionen hämtas
         private readonly StringBuilder _urklipp = new StringBuilder();
         private readonly Utmatning _utmatning; // texten ett tecken i taget i takten Jämn (Utmatning.cs)
         private const long ModellBytes = 660_000_000;
@@ -275,6 +277,7 @@ namespace DikteraTray
             EnsureDefaultReplacements();
             _ordlista = new Ordlista(_replacementsPath);
             _utmatning = new Utmatning(SkrivEllerUrklipp);
+            _prov.Logg = m => Task.Run(() => Log(m));
             SelectMicrophoneByName(_config.MicName);
         }
 
@@ -404,6 +407,48 @@ namespace DikteraTray
             if ((DateTime.UtcNow - _cellen.StangdesSenast).TotalMilliseconds < 300) return;
             _cellen.Uppdatera(CellensData());
             _cellen.Oppna();
+        }
+
+        /// <summary>Stilen på menyn: B tills Sami valt bland skisserna (--meny a|b|c väljer för prov och bilder).</summary>
+        private MenyStil MenyStilen()
+        {
+            int i = Array.IndexOf(_args, "--meny");
+            if (i >= 0 && i + 1 < _args.Length && Enum.TryParse<MenyStil>(_args[i + 1], true, out var st)) return st;
+            return MenyStil.B;
+        }
+
+        private MenyData MenynsData()
+        {
+            var c = CellensData();
+            return new MenyData(c.Lage, c.Prick, c.Tangent, ListMicrophones(), _micDeviceId, _micDeviceId == WAVE_MAPPER ? "Standard" : _micName, _nyVersion);
+        }
+
+        private void VaxlaMenyn(Point vid)
+        {
+            if (_menyn == null) return;
+            _cellen?.Stang();
+            if (_menyn.Oppen) { _menyn.Stang(); return; }
+            if ((DateTime.UtcNow - _menyn.StangdesSenast).TotalMilliseconds < 300) return;
+            _menyn.Oppna(MenynsData(), vid);
+        }
+
+        private void MenyVal(string id)
+        {
+            Log("[MENY] " + id);
+            if (id.StartsWith("mik:") && int.TryParse(id.Substring(4), out int mik))
+            {
+                string namn = mik == WAVE_MAPPER ? "" : ListMicrophones().Find(m => m.Id == mik).Name ?? "";
+                ValjMik(mik, namn);
+                return;
+            }
+            switch (id)
+            {
+                case "inst": VisaFonster(Sida.Allmant); break;
+                case "mik": VisaFonster(Sida.Mikrofon); break;
+                case "ord": VisaFonster(Sida.Ordlista); break;
+                case "upp": Uppdatera(); break;
+                case "avsluta": Avsluta(); break;
+            }
         }
 
         private void VisaFonster(Sida sida)
@@ -603,27 +648,37 @@ namespace DikteraTray
             _iconGreen = Utseende.Ikon("falt-klar.ico", ikonStorlek);
             _iconRed = Utseende.Ikon("falt-spelar.ico", ikonStorlek);
 
-            // Ingen grå Windows-meny: både vänster- och högerklick på ikonen öppnar Cellen
+            // Ingen grå Windows-meny: vänsterklick öppnar Cellen, högerklick Dikteras egen meny (Menyn.cs)
             _tray = new NotifyIcon
             {
                 Icon = _iconGray,
                 Text = "Diktera: Startar…",
                 Visible = true
             };
-            _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left || e.Button == MouseButtons.Right) VaxlaCellen(); };
+            _tray.MouseClick += (_, e) =>
+            {
+                if (e.Button == MouseButtons.Left) VaxlaCellen();
+                else if (e.Button == MouseButtons.Right) VaxlaMenyn(Cursor.Position);
+            };
 
             _cellen = new Cellen(CellensData());
+            _menyn = new Menyn(MenynsData()) { Stil = MenyStilen() };
+            _menyn.Klickad += MenyVal;
             _cellen.OrdlistaKlickad += () => VisaFonster(Sida.Ordlista);
             _cellen.InstallningarKlickad += () => VisaFonster(Sida.Allmant);
             _baren = new Baren { Tangent = TangentNamn(_triggerMode) };
             _baren.Bytt += lage => Log("[BAR] " + lage + (lage == BarLage.Klart ? $" ({_baren.Ord} ord i {(_baren.App.Length > 0 ? _baren.App : "okänd app")})" : ""));
             _baren.KnappKlickad += lage =>
             {
-                if (lage == BarLage.IngenMik) { _baren.Byt(BarLage.Dold); VisaFonster(Sida.Mikrofon); }
+                if (lage == BarLage.IngenMik)
+                {
+                    _baren.Byt(BarLage.Dold);
+                    if (_baren.Besked.Fel == MikFel.Sekretess) OppnaSekretess(); else VisaFonster(Sida.Mikrofon);
+                }
                 else if (lage == BarLage.Motorn) { RestartServer(); VisaLaddar(); }
             };
             _notis = new Notis();
-            _notis.Hamta += HamtaNyVersion;
+            _notis.Hamta += Uppdatera;
             _notis.Senare += () => { _config.SenareVersion = _nyVersion ?? ""; SaveConfig(); };
             _barTimer = new System.Windows.Forms.Timer { Interval = 200 };
             _barTimer.Tick += (_, _) =>
@@ -665,6 +720,18 @@ namespace DikteraTray
                 _uiCtx.Post(_ => VisaFonster(sida), null);
             }
             if (Array.IndexOf(_args, "--ny-version") >= 0) _uiCtx.Post(_ => { _nyVersion = "0.3.1"; _notis?.Visa("0.3.1"); }, null);
+            // Diktera.exe --meny <a|b|c>: öppnar menyn vid klockan när motorn svarat (högst 40 s), för prov och skärmbilder
+            if (Array.IndexOf(_args, "--meny") >= 0)
+                Task.Run(async () =>
+                {
+                    for (int i = 0; i < 80 && !_isConnected; i++) await Task.Delay(500);
+                    await Task.Delay(300);
+                    _uiCtx?.Post(_ =>
+                    {
+                        var yta = Screen.PrimaryScreen!.WorkingArea;
+                        VaxlaMenyn(new Point(yta.Right - 60, yta.Bottom + 20));
+                    }, null);
+                });
             int bi = Array.IndexOf(_args, "--bar");
             if (bi >= 0 && bi + 1 < _args.Length && Enum.TryParse<BarLage>(_args[bi + 1], true, out var bl))
                 _uiCtx.Post(_ => VisaProvBar(bl), null);
@@ -749,6 +816,29 @@ namespace DikteraTray
                 if (_config.VisaBaren) _baren.Byt(BarLage.Skriver);
             }
             SaveConfig(); // dagens ord
+        }
+
+        /// <summary>Mikrofonen gick inte att öppna: inspelningen avbryts och Baren säger varför, med knappen som löser det.</summary>
+        private void VisaMikFel(MikBesked besked)
+        {
+            _mikBesked = besked;
+            Log($"[MIC] Besked: {besked.Rubrik}" + (besked.Kod != 0 ? $" (kod {besked.Kod})" : ""));
+            _isRecording = false;
+            UpdateTrayState(null);
+            _uiCtx?.Post(_ =>
+            {
+                _barTimer?.Stop();
+                _spelarIn = false;
+                if (_baren == null) return;
+                _baren.Besked = besked;
+                _baren.Byt(BarLage.IngenMik);
+                _fonster?.Uppdatera();
+            }, null);
+        }
+
+        private static void OppnaSekretess()
+        {
+            try { Process.Start(new ProcessStartInfo("ms-settings:privacy-microphone") { UseShellExecute = true }); } catch { }
         }
 
         /// <summary>Motorn har skrivit ut det sista: bocken med antal ord, eller Baren ner om inget sades.</summary>
@@ -872,34 +962,81 @@ namespace DikteraTray
 
         private async Task KollaVersion()
         {
-            try { await Task.Delay(TimeSpan.FromSeconds(20), _cts.Token); } catch { return; }
+            try { await Task.Delay(TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("DIKTERA_UPPDATERING_URL") != null ? 3 : 20), _cts.Token); } catch { return; }
             while (!_cts.IsCancellationRequested)
             {
                 try
                 {
-                    using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-                    http.DefaultRequestHeaders.UserAgent.ParseAdd("Diktera/" + Version);
-                    http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-                    string json = await http.GetStringAsync("https://api.github.com/repos/SiffraLabs/diktera/releases/latest", _cts.Token);
-                    using var doc = JsonDocument.Parse(json);
-                    string tagg = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
-                    string sida = doc.RootElement.TryGetProperty("html_url", out var u) ? u.GetString() ?? "" : "";
-                    if (System.Version.TryParse(tagg.TrimStart('v', 'V'), out var ny) && System.Version.TryParse(Version, out var nu) && ny > nu)
+                    var r = await Uppdatering.Hamta(Version, _cts.Token);
+                    if (r != null && System.Version.TryParse(Version, out var nu) && r.Version > nu)
                     {
-                        string nyText = ny.ToString(3);
+                        string nyText = r.Version.ToString(3);
                         _uiCtx?.Post(_ =>
                         {
                             _nyVersion = nyText;
-                            if (sida.Length > 0) _nyVersionSida = sida;
+                            _release = r;
+                            if (r.Sida.Length > 0) _nyVersionSida = r.Sida;
                             _fonster?.Uppdatera();
-                            if (_config.SenareVersion != nyText) _notis?.Visa(nyText);
+                            if (_config.SenareVersion != nyText && _uppdaterar == null) _notis?.Visa(nyText);
                         }, null);
-                        Log("[SYS] Ny version finns: " + nyText);
+                        Log("[SYS] Ny version finns: " + nyText + (r.FilUrl != null ? ", installationsfil " + r.FilUrl : ", utan installationsfil"));
                     }
                 }
                 catch (Exception ex) { Log("[SYS] Kunde inte se efter ny version: " + ex.Message); }
                 try { await Task.Delay(TimeSpan.FromHours(12), _cts.Token); } catch { return; }
             }
+        }
+
+        /// <summary>
+        /// Uppdatera: hämtar installationsfilen, kontrollerar den och kör den tyst; Diktera avslutas och startas igen av
+        /// installationen. Går det inte (zip-versionen, ingen fil, nätet) öppnas releasens sida som förut.
+        /// </summary>
+        private void Uppdatera()
+        {
+            var r = _release;
+            if (_uppdaterar != null) return;
+            if (r == null || r.FilUrl == null || !Uppdatering.Installerad)
+            {
+                Log("[UPP] Öppnar sidan i stället" + (r?.FilUrl == null ? " (ingen installationsfil)" : " (inte installerad i Programs\\Diktera)"));
+                OppnaSidan();
+                return;
+            }
+            _uppdaterar = 0;
+            _notis?.Framsteg(0);
+            _fonster?.Uppdatera();
+            Log("[UPP] Hämtar " + r.FilUrl);
+            Task.Run(async () =>
+            {
+                try
+                {
+                    double senast = -1;
+                    string fil = await Uppdatering.HamtaFil(r, p =>
+                    {
+                        if (p - senast < 0.01 && p < 1) return;
+                        senast = p;
+                        _uiCtx?.Post(_ => { _uppdaterar = p; _notis?.Framsteg(p); _fonster?.Uppdatera(); }, null);
+                    }, m => Log(m), _cts.Token);
+                    Log("[UPP] Startar installationen och avslutar");
+                    _uiCtx?.Post(_ =>
+                    {
+                        _uppdaterar = 1;
+                        _notis?.Framsteg(1);
+                        try { Uppdatering.Installera(fil); }
+                        catch (Exception ex) { Log("[UPP] Installationen startade inte: " + ex.Message); _uppdaterar = null; _notis?.Stang(); OppnaSidan(); return; }
+                        Avsluta();
+                    }, null);
+                }
+                catch (Exception ex)
+                {
+                    Log("[UPP] Gick inte: " + ex.Message);
+                    _uiCtx?.Post(_ => { _uppdaterar = null; _notis?.Stang(); _fonster?.Uppdatera(); OppnaSidan(); }, null);
+                }
+            });
+        }
+
+        private void OppnaSidan()
+        {
+            try { Process.Start(new ProcessStartInfo(_nyVersionSida) { UseShellExecute = true }); } catch { }
         }
 
         // --- IAppen: det fönstren behöver ---
@@ -915,6 +1052,7 @@ namespace DikteraTray
             SaveConfig();
             UpdateTrayState(null);
             Log("[CFG] Mikrofon -> " + _micName);
+            _mikBesked = default;
             if (_provOnskas && !_isRecording) Task.Run(() => _prov.Starta(_micDeviceId));
         }
         public bool VisaBaren => _config.VisaBaren;
@@ -932,10 +1070,8 @@ namespace DikteraTray
             }
         }
         public string? NyVersion => _nyVersion;
-        public void HamtaNyVersion()
-        {
-            try { Process.Start(new ProcessStartInfo(_nyVersionSida) { UseShellExecute = true }); } catch { }
-        }
+        public void HamtaNyVersion() => Uppdatera();
+        public double? Uppdaterar => _uppdaterar;
         public void StartaOmMotorn() => RestartServer();
         public bool MotornStartar => _motornStartar;
         public void VisaLogg()
@@ -956,6 +1092,8 @@ namespace DikteraTray
         public string HamtatText => _hamtatText;
         public bool Redo => _isConnected;
         public float MikNiva => _prov.Niva;
+        public string? MikFelText => _prov.Besked.Fel != MikFel.Ingen ? _prov.Besked.Mening
+            : _mikBesked.Fel != MikFel.Ingen ? _mikBesked.Mening : null;
         public void ProvaMik(bool pa)
         {
             _provOnskas = pa;
@@ -1049,38 +1187,29 @@ namespace DikteraTray
                 }
                 return;
             }
-            // Ingen mikrofon alls: Baren säger det och erbjuder Välj (kontrollen görs här, inte på knappens tråd)
-            if (waveInGetNumDevs() == 0)
+            // Ingen mikrofon, eller Windows har stängt av den: Baren säger det och erbjuder det som löser det
+            // (kontrollen görs här, inte på knappens tråd)
+            var fore = Mikrofonen.Besked(0);
+            if (fore.Fel != MikFel.Ingen)
             {
-                Log("[KNAPP] Nedtryckt, men ingen mikrofon finns");
-                _isRecording = false;
-                UpdateTrayState(null);
-                _uiCtx?.Post(_ => { _barTimer?.Stop(); _spelarIn = false; _baren?.Byt(BarLage.IngenMik); }, null);
+                Log("[KNAPP] Nedtryckt, men " + (fore.Fel == MikFel.IngenMik ? "ingen mikrofon finns" : "Windows stänger av mikrofonen (Sekretess)"));
+                VisaMikFel(fore);
                 return;
             }
             lock (_audioLock)
             {
                 if (_hWaveIn != IntPtr.Zero) return;
-                var fmt = new WAVEFORMATEX
+                var oppnad = Mikrofonen.Oppna(_micDeviceId, _waveProc, m => Log(m), out uint res);
+                if (oppnad == null)
                 {
-                    wFormatTag = 1,
-                    nChannels = 1,
-                    nSamplesPerSec = SAMPLE_RATE,
-                    wBitsPerSample = 16,
-                    nBlockAlign = 2,
-                    nAvgBytesPerSec = SAMPLE_RATE * 2,
-                    cbSize = 0
-                };
-
-                uint res = waveInOpen(out _hWaveIn, _micDeviceId, ref fmt, _waveProc, IntPtr.Zero, CALLBACK_FUNCTION);
-                if (res != 0)
-                {
-                    Log("[FEL] waveInOpen kod " + res);
-                    _isRecording = false;
-                    UpdateTrayState(null);
-                    _uiCtx?.Post(_ => { _barTimer?.Stop(); _spelarIn = false; _baren?.Byt(BarLage.IngenMik); }, null);
+                    VisaMikFel(Mikrofonen.Besked(res));
                     return;
                 }
+                _hWaveIn = oppnad.H;
+                _omsamplare = oppnad.Direkt ? null : new Omsamplare(oppnad.Hz, oppnad.Kanaler);
+                _mikBesked = default;
+                Interlocked.Exchange(ref _ljudBytes, 0);
+                int bitBytes = oppnad.Bytes(CHUNK_MS);
 
                 EnqueueControl("{\"type\":\"start\"}");
                 uint hdrSize = (uint)Marshal.SizeOf(typeof(WAVEHDR));
@@ -1088,9 +1217,9 @@ namespace DikteraTray
                 _bufPtrs = new IntPtr[NUM_BUFFERS];
                 for (int i = 0; i < NUM_BUFFERS; i++)
                 {
-                    _bufPtrs[i] = Marshal.AllocHGlobal(CHUNK_BYTES);
+                    _bufPtrs[i] = Marshal.AllocHGlobal(bitBytes);
                     _hdrPtrs[i] = Marshal.AllocHGlobal((int)hdrSize);
-                    var hdr = new WAVEHDR { lpData = _bufPtrs[i], dwBufferLength = (uint)CHUNK_BYTES };
+                    var hdr = new WAVEHDR { lpData = _bufPtrs[i], dwBufferLength = (uint)bitBytes };
                     Marshal.StructureToPtr(hdr, _hdrPtrs[i], false);
                     waveInPrepareHeader(_hWaveIn, _hdrPtrs[i], hdrSize);
                     waveInAddBuffer(_hWaveIn, _hdrPtrs[i], hdrSize);
@@ -1108,7 +1237,9 @@ namespace DikteraTray
             {
                 byte[] data = new byte[hdr.dwBytesRecorded];
                 Marshal.Copy(hdr.lpData, data, 0, (int)hdr.dwBytesRecorded);
-                EnqueueAudio(data);
+                var om = _omsamplare;
+                if (om != null) data = om.Till16k(data, data.Length);
+                if (data.Length > 0) { EnqueueAudio(data); Interlocked.Add(ref _ljudBytes, data.Length); }
             }
             if (_isRecording && _hWaveIn != IntPtr.Zero)
             {
@@ -1155,8 +1286,10 @@ namespace DikteraTray
                 waveInClose(hwi);
                 _hdrPtrs = null;
                 _bufPtrs = null;
+                _omsamplare = null;
                 EnqueueControl("{\"type\":\"stop\"}");
-                Log("[MIC] Stopp.");
+                long b = Interlocked.Read(ref _ljudBytes);
+                Log($"[MIC] Stopp. {b / 32000.0:0.0} s ljud i 16 kHz mono till motorn.");
             }
             if (_provOnskas && !_isRecording) _prov.Starta(_micDeviceId);
         }

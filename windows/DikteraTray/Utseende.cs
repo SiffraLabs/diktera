@@ -170,6 +170,17 @@ namespace DikteraTray
                     g.DrawLine(p, 5, 12, 19, 12);
                     g.DrawLines(p, new[] { new PointF(13, 6), new PointF(19, 12), new PointF(13, 18) });
                     break;
+                case "av":
+                    // Avsluta: en bruten ring med ett streck uppifrån
+                    g.DrawArc(p, 5, 5.5f, 14, 14, -55, 290);
+                    g.DrawLine(p, 12, 3.5f, 12, 11.5f);
+                    break;
+                case "ner":
+                    // Uppdatera: en pil ner mot en linje
+                    g.DrawLine(p, 12, 4, 12, 15);
+                    g.DrawLines(p, new[] { new PointF(7, 10.5f), new PointF(12, 15.5f), new PointF(17, 10.5f) });
+                    g.DrawLine(p, 5.5f, 20, 18.5f, 20);
+                    break;
                 case "hoger":
                     g.DrawLines(p, new[] { new PointF(9.5f, 6), new PointF(15.5f, 12), new PointF(9.5f, 18) });
                     break;

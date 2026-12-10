@@ -10,14 +10,8 @@ namespace DikteraTray
     internal sealed class Mikrofonprov : IDisposable
     {
         [StructLayout(LayoutKind.Sequential)]
-        private struct WAVEFORMATEX { public ushort wFormatTag, nChannels; public uint nSamplesPerSec, nAvgBytesPerSec; public ushort nBlockAlign, wBitsPerSample, cbSize; }
-
-        [StructLayout(LayoutKind.Sequential)]
         private struct WAVEHDR { public IntPtr lpData; public uint dwBufferLength, dwBytesRecorded; public IntPtr dwUser; public uint dwFlags, dwLoops; public IntPtr lpNext, reserved; }
 
-        private delegate void WaveInProc(IntPtr hwi, uint uMsg, IntPtr dwInstance, IntPtr dwParam1, IntPtr dwParam2);
-
-        [DllImport("winmm.dll")] private static extern uint waveInOpen(out IntPtr h, int dev, ref WAVEFORMATEX f, WaveInProc cb, IntPtr inst, uint flags);
         [DllImport("winmm.dll")] private static extern uint waveInPrepareHeader(IntPtr h, IntPtr hdr, uint size);
         [DllImport("winmm.dll")] private static extern uint waveInUnprepareHeader(IntPtr h, IntPtr hdr, uint size);
         [DllImport("winmm.dll")] private static extern uint waveInAddBuffer(IntPtr h, IntPtr hdr, uint size);
@@ -25,12 +19,11 @@ namespace DikteraTray
         [DllImport("winmm.dll")] private static extern uint waveInReset(IntPtr h);
         [DllImport("winmm.dll")] private static extern uint waveInClose(IntPtr h);
 
-        private const uint CALLBACK_FUNCTION = 0x00030000, WIM_DATA = 0x3C0;
-        private const int BYTES = 16000 * 2 / 20; // 50 ms
+        private const uint WIM_DATA = 0x3C0;
         private const int ANTAL = 4;
 
         private readonly object _las = new object();
-        private readonly WaveInProc _proc;
+        private readonly Mikrofonen.WaveInProc _proc;
         private IntPtr _h = IntPtr.Zero;
         private IntPtr[] _hdr = Array.Empty<IntPtr>(), _buf = Array.Empty<IntPtr>();
         private volatile bool _gar;
@@ -38,6 +31,9 @@ namespace DikteraTray
 
         public volatile float Niva;
         public int Enhet { get; private set; } = int.MinValue;
+        /// <summary>Varför provet inte kunde lyssna (Fel = Ingen när det gick), för mikrofonsidan.</summary>
+        public MikBesked Besked { get; private set; }
+        public Action<string>? Logg;
 
         public Mikrofonprov() { _proc = Ta; }
 
@@ -47,16 +43,21 @@ namespace DikteraTray
             {
                 if (_gar && enhet == Enhet) return;
                 StoppaInne();
-                var fmt = new WAVEFORMATEX { wFormatTag = 1, nChannels = 1, nSamplesPerSec = 16000, wBitsPerSample = 16, nBlockAlign = 2, nAvgBytesPerSec = 32000 };
-                if (waveInOpen(out _h, enhet, ref fmt, _proc, IntPtr.Zero, CALLBACK_FUNCTION) != 0) { _h = IntPtr.Zero; return; }
+                var fore = Mikrofonen.Besked(0);
+                if (fore.Fel != MikFel.Ingen) { Besked = fore; return; }
+                var oppnad = Mikrofonen.Oppna(enhet, _proc, m => Logg?.Invoke("[PROV] " + m), out uint kod);
+                if (oppnad == null) { _h = IntPtr.Zero; Besked = Mikrofonen.Besked(kod); return; }
+                Besked = default;
+                _h = oppnad.H;
                 Enhet = enhet;
+                int BYTES = oppnad.Bytes(50);
                 uint storlek = (uint)Marshal.SizeOf<WAVEHDR>();
                 _hdr = new IntPtr[ANTAL]; _buf = new IntPtr[ANTAL];
                 for (int i = 0; i < ANTAL; i++)
                 {
                     _buf[i] = Marshal.AllocHGlobal(BYTES);
                     _hdr[i] = Marshal.AllocHGlobal((int)storlek);
-                    Marshal.StructureToPtr(new WAVEHDR { lpData = _buf[i], dwBufferLength = BYTES }, _hdr[i], false);
+                    Marshal.StructureToPtr(new WAVEHDR { lpData = _buf[i], dwBufferLength = (uint)BYTES }, _hdr[i], false);
                     waveInPrepareHeader(_h, _hdr[i], storlek);
                     waveInAddBuffer(_h, _hdr[i], storlek);
                 }

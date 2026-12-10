@@ -1,6 +1,6 @@
 ; Inno Setup-skript för Diktera (SiffraLabs). Diktera hette DiktoFlow till och med 0.1.0.
 #define MyAppName "Diktera"
-#define MyAppVersion "0.3.1"
+#define MyAppVersion "0.4.0"
 #define MyAppPublisher "SiffraLabs"
 #define MyAppURL "https://github.com/SiffraLabs/diktera"
 #define MyAppExeName "Diktera.exe"
@@ -60,11 +60,18 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Starta {#MyAppName} nu"; Flags: nowait postinstall skipifsilent
+; Uppdateringen inifrån Diktera kör installationen tyst med /starta=1: Diktera startas igen när filerna är bytta
+Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: StartaEfterUppdatering
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM Diktera.exe /T"; Flags: runhidden; RunOnceId: "StoppaDiktera"
 
 [Code]
+function StartaEfterUppdatering: Boolean;
+begin
+  Result := ExpandConstant('{param:starta|0}') = '1';
+end;
+
 // En körande DiktoFlow eller Diktera stängs innan filerna byts, annars är de låsta.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var

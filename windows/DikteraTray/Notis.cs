@@ -16,6 +16,7 @@ namespace DikteraTray
         public event Action? Hamta, Senare;
 
         private string _version = "";
+        private double? _framsteg;     // satt efter klick på Uppdatera: hämtningen 0–1, 1 = installerar
         private readonly Varde _in = new Varde(0);
         private readonly Lagen _l = new Lagen();
         private RectangleF _hamta, _senare;
@@ -38,7 +39,8 @@ namespace DikteraTray
                 if (id != null) _l.Till("t:" + id, 0);
                 _takt.Starta();
                 if (e.Button != MouseButtons.Left || id == null) return;
-                if (id == "hamta") Hamta?.Invoke();
+                if (_framsteg != null) return;
+                if (id == "hamta") { Hamta?.Invoke(); return; }
                 Stang();
                 if (id == "senare") Senare?.Invoke();
             };
@@ -59,10 +61,20 @@ namespace DikteraTray
         public void Visa(string version)
         {
             _version = version;
+            _framsteg = null;
             _skarm = Screen.FromPoint(Cursor.Position);
             _skala = Skarmar.Skala(_skarm);
             _in.Satt(0);
             _in.Till(1, Rorelse.Lugn);
+            _takt.Starta();
+        }
+
+        /// <summary>Uppdateringen pågår: knapparna byts mot hur långt hämtningen kommit.</summary>
+        public void Framsteg(double p)
+        {
+            _framsteg = p;
+            SattOver(null);
+            if (!Visible) { _skarm = Screen.FromPoint(Cursor.Position); _skala = Skarmar.Skala(_skarm); _in.Satt(0); _in.Till(1, Rorelse.Lugn); }
             _takt.Starta();
         }
 
@@ -105,21 +117,33 @@ namespace DikteraTray
             using var f13 = Utseende.Typsnitt(600, 13);
             Utseende.Text(g, $"Diktera {_version} finns", f135, Utseende.Marin, 14, 26);
             Utseende.Text(g, "Ordlistan och inställningarna följer med.", f125, Utseende.Dampad, 14, 45);
-            float hb = Utseende.Bredd(g, "Hämta", f13) + 28, sb = Utseende.Bredd(g, "Senare", f13) + 28;
+            RectangleF Px(RectangleF r) => new RectangleF((r.X + Marg) * s, (r.Y + Marg + glid) * s, r.Width * s, r.Height * s);
+            if (_framsteg is double fr)
+            {
+                // Hämtningen: en tunn stapel och procenten; sist "Installerar" medan Diktera stängs och startar om
+                string t = fr >= 1 ? "Installerar, Diktera startar om" : $"Hämtar {(int)Math.Round(fr * 100)} %";
+                Utseende.Text(g, t, f13, Utseende.Marin, 14, 84);
+                using (var v = Utseende.Rundad(new RectangleF(14, 66, B - 28, 4), 2))
+                using (var pe = new SolidBrush(Utseende.Korall100)) g.FillPath(pe, v);
+                using (var v = Utseende.Rundad(new RectangleF(14, 66, Math.Max(4, (B - 28) * (float)fr), 4), 2))
+                using (var pe = new SolidBrush(Utseende.Marin)) g.FillPath(pe, v);
+                hamta = senare = RectangleF.Empty;
+                return bmp;
+            }
+            float hb = Utseende.Bredd(g, "Uppdatera", f13) + 28, sb = Utseende.Bredd(g, "Senare", f13) + 28;
             var rh = new RectangleF(14, 64, hb, 32);
             var rs = new RectangleF(14 + hb + 8, 64, sb, 32);
             float hh = _l.Av("h:hamta"), th = _l.Av("t:hamta"), hs = _l.Av("h:senare"), ts = _l.Av("t:senare");
             using (var v = Utseende.Rundad(rh, 9))
             using (var pe = new SolidBrush(Rorelse.Blanda(Rorelse.Blanda(Utseende.Marin, Utseende.MarinHover, hh), Utseende.MarinTryck, th)))
                 g.FillPath(pe, v);
-            Utseende.Text(g, "Hämta", f13, Color.White, rh.X + 14, rh.Y + 20.6f);
+            Utseende.Text(g, "Uppdatera", f13, Color.White, rh.X + 14, rh.Y + 20.6f);
             using (var v = Utseende.Rundad(rs, 9))
             using (var pe = new SolidBrush(Rorelse.Blanda(Rorelse.Alfa(Utseende.Korall50, hs), Utseende.Korall100, ts)))
                 g.FillPath(pe, v);
             using (var v = Utseende.Rundad(new RectangleF(rs.X + 0.75f, rs.Y + 0.75f, rs.Width - 1.5f, rs.Height - 1.5f), 8.25f))
             using (var p = new Pen(Utseende.Marin, 1.5f)) g.DrawPath(p, v);
             Utseende.Text(g, "Senare", f13, Utseende.Marin, rs.X + 14, rs.Y + 20.6f);
-            RectangleF Px(RectangleF r) => new RectangleF((r.X + Marg) * s, (r.Y + Marg + glid) * s, r.Width * s, r.Height * s);
             hamta = Px(rh);
             senare = Px(rs);
             return bmp;
