@@ -198,6 +198,7 @@ namespace DikteraTray
         private Knappen? _knappen;
 
         private volatile bool _isRecording;
+        private int _inspelningNr; // ökas vid varje tryck; ett försenat stopp gäller bara sin egen inspelning
         private volatile bool _isConnected;
         private IntPtr _hWaveIn = IntPtr.Zero;
         private IntPtr[]? _hdrPtrs;
@@ -736,6 +737,7 @@ namespace DikteraTray
         {
             if (_isRecording) return;
             _isRecording = true;
+            Interlocked.Increment(ref _inspelningNr);
             var nar = DateTime.Now;
             Task.Run(() => Log("[KNAPP] Nedtryckt", nar));
             UpdateTrayState("Spelar in…");
@@ -751,10 +753,12 @@ namespace DikteraTray
             Task.Run(() => Log("[KNAPP] Släppt", nar));
             UpdateTrayState("Redo");
             _uiCtx?.Post(_ => StoppaBaren(), null);
+            int nr = Volatile.Read(ref _inspelningNr);
             Task.Run(() =>
             {
                 Thread.Sleep(180);
-                StopRecording();
+                // Trycker man igen inom 180 ms fortsätter samma inspelning: stoppet får inte stänga den nya.
+                StopRecording(nr);
             });
         }
 
@@ -931,10 +935,11 @@ namespace DikteraTray
             }
         }
 
-        private void StopRecording()
+        private void StopRecording(int? nr = null)
         {
             lock (_audioLock)
             {
+                if (nr.HasValue && nr.Value != Volatile.Read(ref _inspelningNr)) return;
                 if (_filCts != null)
                 {
                     _filCts.Cancel();
