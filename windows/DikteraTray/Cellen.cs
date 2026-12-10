@@ -11,7 +11,8 @@ namespace DikteraTray
 
     /// <summary>
     /// Cellen: fönstret är själva brickan, som en ruta ur periodiska systemet. Öppnas med ett klick på ikonen vid
-    /// klockan och stängs när man klickar utanför. Måtten är skissens (320 × 364 px vid 100 %).
+    /// klockan och stängs när man klickar utanför. Måtten är skissens (320 × 364 px vid 100 %). Ordlista och
+    /// Inställningar öppnar inställningsfönstret (riktning B, SFLABS-P2-98).
     /// </summary>
     internal sealed class Cellen : LagerFonster
     {
@@ -23,69 +24,115 @@ namespace DikteraTray
         private const float MargSida = SkuggaSudd, MargTopp = SkuggaSudd - SkuggaY, MargBotten = SkuggaSudd + SkuggaY;
 
         public event Action? OrdlistaKlickad;
-        public event Action<Point>? InstallningarKlickad;
+        public event Action? InstallningarKlickad;
 
         private CellData _data;
         private float _skala = 1f;
+        private Screen? _skarm;
         private RectangleF _ordlista, _installningar; // i bildens pixlar
+        private readonly Varde _in = new Varde(0);
+        private readonly Lagen _l = new Lagen();
+        private string? _over;
+        private readonly Takt _takt;
         public DateTime StangdesSenast { get; private set; } = DateTime.MinValue;
+        private const float Glid = 10;
 
         public Cellen(CellData data) : base(klickaIgenom: false)
         {
             _data = data;
+            Text = "Diktera-cellen";
+            _takt = new Takt(Ruta);
             Deactivate += (_, _) => Stang();
-            MouseMove += (_, e) => Cursor = (_ordlista.Contains(e.Location) || _installningar.Contains(e.Location)) ? Cursors.Hand : Cursors.Default;
+            MouseMove += (_, e) => SattOver(_ordlista.Contains(e.Location) ? "ord" : _installningar.Contains(e.Location) ? "inst" : null);
+            MouseLeave += (_, _) => SattOver(null);
             MouseUp += (_, e) =>
             {
-                if (e.Button != MouseButtons.Left) return;
+                if (e.Button != MouseButtons.Left || _in.Mal == 0) return;
                 if (_ordlista.Contains(e.Location)) { Stang(); OrdlistaKlickad?.Invoke(); }
-                else if (_installningar.Contains(e.Location)) InstallningarKlickad?.Invoke(PointToScreen(e.Location));
+                else if (_installningar.Contains(e.Location)) { Stang(); InstallningarKlickad?.Invoke(); }
             };
             KeyPreview = true;
             KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Stang(); };
         }
 
-        public void Stang()
+        private void SattOver(string? id)
         {
-            if (!Visible) return;
-            Hide();
-            StangdesSenast = DateTime.UtcNow;
+            if (id == _over) return;
+            if (_over != null) _l.Till(_over, 0, Rorelse.Normal);
+            _over = id;
+            if (id != null) _l.Till(id, 1, Rorelse.Normal);
+            Cursor = id != null ? Cursors.Hand : Cursors.Default;
+            _takt.Starta();
         }
 
-        /// <summary>Visar Cellen ovanför klockan på skärmen där musen är.</summary>
+        /// <summary>Glider ner 10 px och tonas bort på 0,2 s, samma kurva som när den öppnas.</summary>
+        public void Stang()
+        {
+            if (!Visible || _in.Mal == 0) return;
+            _in.Till(0, Rorelse.Normal);
+            StangdesSenast = DateTime.UtcNow;
+            SattOver(null);
+            _takt.Starta();
+        }
+
+        public bool Oppen => Visible && _in.Mal == 1;
+
+        /// <summary>Visar Cellen ovanför klockan på skärmen där musen är: glider upp 10 px och tonas in.</summary>
         public void Oppna()
         {
-            var skarm = Screen.FromPoint(Cursor.Position);
-            _skala = Skarmar.Skala(skarm);
-            Placera(skarm);
+            _skarm = Screen.FromPoint(Cursor.Position);
+            _skala = Skarmar.Skala(_skarm);
+            if (!Visible) _in.Satt(0);
+            _in.Till(1, Rorelse.Normal);
+            Placera();
             Activate();
             Skarmar.TillForgrunden(Handle);
+            _takt.Starta();
         }
 
         public void Uppdatera(CellData data)
         {
             _data = data;
-            if (Visible) Placera(Screen.FromHandle(Handle));
+            if (Visible) Placera();
         }
 
-        private void Placera(Screen skarm)
+        private bool Ruta()
         {
-            using var bild = RitaMedSkugga(_data, _skala, out _ordlista, out _installningar);
+            if (_in.Mal == 0 && !_in.Ror) { Hide(); return false; }
+            Placera();
+            return _in.Ror || _l.Ror;
+        }
+
+        private void Placera()
+        {
+            var skarm = _skarm ?? Screen.FromHandle(Handle);
+            using var bild = RitaMedSkugga(_data, _skala, _l.Av("ord"), _l.Av("inst"), out _ordlista, out _installningar);
             var yta = skarm.WorkingArea;
+            float glid = (float)((1 - Math.Clamp(_in.Nu, 0, 1)) * Glid);
             int x = yta.Right - (int)Math.Round((12 + Bredd + MargSida) * _skala);
             // Brickans nederkant 12 px över Aktivitetsfältet; skuggan under får gå ut över det.
-            int y = yta.Bottom - (int)Math.Round((12 + Hojd + MargTopp) * _skala);
-            Visa(bild, new Point(x, y));
+            int y = yta.Bottom - (int)Math.Round((12 + Hojd + MargTopp - glid) * _skala);
+            Visa(bild, new Point(x, y), (byte)Math.Round(255 * Math.Clamp(_in.Nu, 0, 1)));
         }
+
+        private static readonly System.Collections.Generic.Dictionary<float, Bitmap> _skuggor = new System.Collections.Generic.Dictionary<float, Bitmap>();
 
         /// <summary>Brickan med skuggan runt, som den ligger på skärmen. Klickytorna kommer ut i bildens pixlar.</summary>
         public static Bitmap RitaMedSkugga(CellData d, float s, out RectangleF ordlista, out RectangleF installningar)
+            => RitaMedSkugga(d, s, 0, 0, out ordlista, out installningar);
+
+        public static Bitmap RitaMedSkugga(CellData d, float s, float ordHover, float instHover, out RectangleF ordlista, out RectangleF installningar)
         {
             int w = (int)Math.Ceiling((Bredd + 2 * MargSida) * s), h = (int)Math.Ceiling((Hojd + MargTopp + MargBotten) * s);
             var form = new RectangleF((float)Math.Round(MargSida * s), (float)Math.Round((MargTopp + SkuggaY) * s), Bredd * s, Hojd * s);
-            var bmp = Skugga(new Size(w, h), form, Radie * s, SkuggaSudd * s, SkuggFarg);
+            if (!_skuggor.TryGetValue(s, out var skugga))
+            {
+                skugga = Skugga(new Size(w, h), form, Radie * s, SkuggaSudd * s, SkuggFarg);
+                _skuggor[s] = skugga;
+            }
+            var bmp = new Bitmap(skugga);
             using (var g = Utseende.Rityta(bmp))
-            using (var kort = Rita(d, s, out var ord, out var inst))
+            using (var kort = Rita(d, s, ordHover, instHover, out var ord, out var inst))
             {
                 int dx = (int)Math.Round(MargSida * s), dy = (int)Math.Round(MargTopp * s);
                 g.DrawImageUnscaled(kort, dx, dy);
@@ -97,6 +144,9 @@ namespace DikteraTray
 
         /// <summary>Ritar själva brickan (utan skugga) i skalan s. Länkarnas klickytor kommer ut i bildens pixlar.</summary>
         public static Bitmap Rita(CellData d, float s, out RectangleF ordlista, out RectangleF installningar)
+            => Rita(d, s, 0, 0, out ordlista, out installningar);
+
+        public static Bitmap Rita(CellData d, float s, float ordHover, float instHover, out RectangleF ordlista, out RectangleF installningar)
         {
             var bmp = new Bitmap((int)Math.Ceiling(Bredd * s), (int)Math.Ceiling(Hojd * s), PixelFormat.Format32bppArgb);
             using var g = Utseende.Rityta(bmp);
@@ -162,6 +212,12 @@ namespace DikteraTray
             Utseende.Text(g, "Inställningar", f13h, marin, 300, 346.6f, hoger: true);
 
             float oB = Utseende.Bredd(g, "Ordlista", f13h);
+            // Länkstrecket dras från vänster vid hover (samma som länkarna på sajterna)
+            using (var penna = new Pen(marin, 1.5f))
+            {
+                if (ordHover > 0.01f) g.DrawLine(penna, 20, 350.5f, 20 + oB * ordHover, 350.5f);
+                if (instHover > 0.01f) g.DrawLine(penna, 300 - iB, 350.5f, 300 - iB + iB * instHover, 350.5f);
+            }
             ordlista = new RectangleF((20 - 8) * s, 326 * s, (oB + 16) * s, 30 * s);
             installningar = new RectangleF((300 - iB - 8) * s, 326 * s, (iB + 16) * s, 30 * s);
             return bmp;

@@ -41,7 +41,28 @@ namespace DikteraTray
         [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
         [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr hObject);
 
-        private readonly bool _klickaIgenom;
+        private bool _klickaIgenom;
+        private const int GWL_EXSTYLE = -20;
+        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+        /// <summary>Släpper igenom musen eller inte (Baren tar emot klick bara när den har en knapp).</summary>
+        public bool KlickaIgenom
+        {
+            get => _klickaIgenom;
+            set
+            {
+                if (_klickaIgenom == value) return;
+                _klickaIgenom = value;
+                if (!IsHandleCreated) return;
+                int stil = GetWindowLong(Handle, GWL_EXSTYLE);
+                stil = value ? stil | WS_EX_TRANSPARENT : stil & ~WS_EX_TRANSPARENT;
+                SetWindowLong(Handle, GWL_EXSTYLE, stil);
+            }
+        }
+
+        /// <summary>Tar aldrig fokus (Baren och rutan om ny version): texten ska hamna där markören står.</summary>
+        protected virtual bool AldrigFokus => _klickaIgenom;
 
         public LagerFonster(bool klickaIgenom)
         {
@@ -59,15 +80,24 @@ namespace DikteraTray
             {
                 var cp = base.CreateParams;
                 cp.ExStyle |= WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST;
-                if (_klickaIgenom) cp.ExStyle |= WS_EX_TRANSPARENT | WS_EX_NOACTIVATE;
+                if (_klickaIgenom) cp.ExStyle |= WS_EX_TRANSPARENT;
+                if (AldrigFokus) cp.ExStyle |= WS_EX_NOACTIVATE;
                 return cp;
             }
         }
 
-        protected override bool ShowWithoutActivation => _klickaIgenom;
+        protected override bool ShowWithoutActivation => AldrigFokus;
+
+        private const int WM_MOUSEACTIVATE = 0x0021, MA_NOACTIVATE = 3;
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_MOUSEACTIVATE && AldrigFokus) { m.Result = (IntPtr)MA_NOACTIVATE; return; }
+            base.WndProc(ref m);
+        }
 
         /// <summary>Lägger bilden på skärmen med övre vänstra hörnet i pos (fysiska pixlar).</summary>
-        public void Visa(Bitmap bild, Point pos)
+        public void Visa(Bitmap bild, Point pos, byte alfa = 255)
         {
             if (bild.PixelFormat != PixelFormat.Format32bppArgb) throw new ArgumentException("32bppArgb krävs");
             Bounds = new Rectangle(pos, bild.Size);
@@ -81,7 +111,7 @@ namespace DikteraTray
                 var storlek = new STORLEK(bild.Width, bild.Height);
                 var kalla = new PUNKT(0, 0);
                 var mal = new PUNKT(pos.X, pos.Y);
-                var blandning = new BLANDNING { BlendOp = AC_SRC_OVER, BlendFlags = 0, SourceConstantAlpha = 255, AlphaFormat = AC_SRC_ALPHA };
+                var blandning = new BLANDNING { BlendOp = AC_SRC_OVER, BlendFlags = 0, SourceConstantAlpha = alfa, AlphaFormat = AC_SRC_ALPHA };
                 UpdateLayeredWindow(Handle, skarm, ref mal, ref storlek, minne, ref kalla, 0, ref blandning, ULW_ALPHA);
             }
             finally

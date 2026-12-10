@@ -21,8 +21,24 @@ namespace DikteraTray
         public static readonly Color PrickSpelar = Korall;
         public static readonly Color PrickLaddar = Color.FromArgb(0x9f, 0xb0, 0xcf);
 
+        // Skissens färger (utkast/verktyg-diktera/lagen/lagen.css i siffralabs)
+        public static readonly Color Korall50 = Color.FromArgb(0xff, 0xf4, 0xf3);
+        public static readonly Color Korall100 = Color.FromArgb(0xff, 0xe4, 0xe1);
+        public static readonly Color Korall300 = Color.FromArgb(0xff, 0xc9, 0xc4);
+        public static readonly Color Marin80 = Color.FromArgb(204, 0x06, 0x1a, 0x46);
+        public static readonly Color Dampad = Color.FromArgb(168, 0x06, 0x1a, 0x46);   // .66
+        public static readonly Color Svag = Color.FromArgb(107, 0x06, 0x1a, 0x46);     // .42
+        public static readonly Color Linje = Color.FromArgb(31, 0x06, 0x1a, 0x46);     // .12
+        public static readonly Color Gron = Color.FromArgb(0x7f, 0xd6, 0xa4);
+        public static readonly Color Fel = Color.FromArgb(0xd4, 0x45, 0x3a);
+        public static readonly Color Yta = Color.FromArgb(0xe9, 0xed, 0xf4);
+        public static readonly Color MarinHover = Color.FromArgb(0x16, 0x2d, 0x5e);
+        public static readonly Color MarinTryck = Color.FromArgb(0x00, 0x0d, 0x2b);
+
         private static readonly PrivateFontCollection _typsnitt = new PrivateFontCollection();
         private static readonly Dictionary<int, (FontFamily Familj, FontStyle Stil)> _vikter = new Dictionary<int, (FontFamily, FontStyle)>();
+
+        [DllImport("gdi32.dll")] private static extern IntPtr AddFontMemResourceEx(IntPtr pbFont, uint cbFont, IntPtr pdv, ref uint pcFonts);
 
         static Utseende()
         {
@@ -34,6 +50,9 @@ namespace DikteraTray
                     IntPtr minne = Marshal.AllocCoTaskMem(data.Length); // lever så länge appen lever
                     Marshal.Copy(data, 0, minne, data.Length);
                     _typsnitt.AddMemoryFont(minne, data.Length);
+                    // Också för GDI, så att textfälten (TextBox) skriver i samma typsnitt
+                    uint antal = 0;
+                    AddFontMemResourceEx(minne, (uint)data.Length, IntPtr.Zero, ref antal);
                 }
                 catch { }
             }
@@ -128,6 +147,134 @@ namespace DikteraTray
             p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
             p.CloseFigure();
             return p;
+        }
+
+        /// <summary>
+        /// Skissens ikoner (24-rutnät, streck 1,75, runda ändar), ritade i storlek px med övre vänstra hörnet i (x, y).
+        /// </summary>
+        public static void Ikon(Graphics g, string namn, float x, float y, float px, Color farg, float streck = 1.75f)
+        {
+            var gammal = g.Transform;
+            g.TranslateTransform(x, y);
+            g.ScaleTransform(px / 24f, px / 24f);
+            using var p = new Pen(farg, streck) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            switch (namn)
+            {
+                case "bock":
+                    g.DrawLines(p, new[] { new PointF(5, 12.5f), new PointF(9.5f, 17), new PointF(19, 7.5f) });
+                    break;
+                case "kryss":
+                    g.DrawLine(p, 7, 7, 17, 17); g.DrawLine(p, 17, 7, 7, 17);
+                    break;
+                case "pil":
+                    g.DrawLine(p, 5, 12, 19, 12);
+                    g.DrawLines(p, new[] { new PointF(13, 6), new PointF(19, 12), new PointF(13, 18) });
+                    break;
+                case "hoger":
+                    g.DrawLines(p, new[] { new PointF(9.5f, 6), new PointF(15.5f, 12), new PointF(9.5f, 18) });
+                    break;
+                case "mik":
+                    using (var v = Rundad(new RectangleF(9, 3, 6, 12), 3)) g.DrawPath(p, v);
+                    g.DrawArc(p, 5, 4, 14, 14, 0, 180);
+                    g.DrawLine(p, 12, 18, 12, 21);
+                    break;
+                case "tangent":
+                    using (var v = Rundad(new RectangleF(3, 6, 18, 12), 2)) g.DrawPath(p, v);
+                    foreach (float px2 in new[] { 7f, 11f, 15f }) g.DrawLine(p, px2, 10, px2 + 0.01f, 10);
+                    g.DrawLine(p, 7, 14, 17, 14);
+                    break;
+                case "mus":
+                    using (var v = Rundad(new RectangleF(7, 3, 10, 18), 5)) g.DrawPath(p, v);
+                    g.DrawLine(p, 12, 7, 12, 10);
+                    break;
+                case "bok":
+                    using (var v = new GraphicsPath())
+                    {
+                        v.AddLine(5, 19.5f, 5, 4.5f);
+                        v.AddArc(5, 3, 3, 3, 180, 90);
+                        v.AddLine(6.5f, 3, 19, 3);
+                        v.AddLine(19, 3, 19, 18);
+                        v.AddLine(19, 18, 6.5f, 18);
+                        v.AddArc(5, 18, 3, 3, 270, -90);
+                        v.AddArc(5, 18, 3, 3, 180, -90);
+                        v.AddLine(6.5f, 21, 19, 21);
+                        g.DrawPath(p, v);
+                    }
+                    break;
+                case "reglage":
+                    g.DrawLine(p, 4, 7, 13, 7); g.DrawLine(p, 17, 7, 20, 7);
+                    g.DrawLine(p, 4, 17, 7, 17); g.DrawLine(p, 11, 17, 20, 17);
+                    g.DrawEllipse(p, 13, 5, 4, 4); g.DrawEllipse(p, 7, 15, 4, 4);
+                    break;
+                case "info":
+                    g.DrawEllipse(p, 3, 3, 18, 18);
+                    g.DrawLine(p, 12, 11, 12, 16); g.DrawLine(p, 12, 8, 12, 8.01f);
+                    break;
+                case "plus":
+                    g.DrawLine(p, 12, 5, 12, 19); g.DrawLine(p, 5, 12, 19, 12);
+                    break;
+                case "sop":
+                    g.DrawLine(p, 4, 7, 20, 7); g.DrawLine(p, 10, 11, 10, 17); g.DrawLine(p, 14, 11, 14, 17);
+                    g.DrawLines(p, new[] { new PointF(6, 7), new PointF(7, 20), new PointF(17, 20), new PointF(18, 7) });
+                    g.DrawLines(p, new[] { new PointF(9, 7), new PointF(9, 4), new PointF(15, 4), new PointF(15, 7) });
+                    break;
+            }
+            g.Transform = gammal;
+        }
+
+        /// <summary>Bocken ritad till andelen del (0–1) av sin längd, som när den dras med pennan.</summary>
+        public static void Bock(Graphics g, float x, float y, float px, Color farg, double del, float streck = 2.2f)
+        {
+            if (del <= 0) return;
+            var a = new PointF(5, 12.5f); var b = new PointF(9.5f, 17); var c = new PointF(19, 7.5f);
+            float l1 = (float)Math.Sqrt(4.5 * 4.5 * 2), l2 = (float)Math.Sqrt(9.5 * 9.5 * 2), l = (float)(del * (l1 + l2));
+            var gammal = g.Transform;
+            g.TranslateTransform(x, y);
+            g.ScaleTransform(px / 24f, px / 24f);
+            using var p = new Pen(farg, streck) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round };
+            if (l <= l1)
+            {
+                float t = l / l1;
+                g.DrawLine(p, a, new PointF(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t));
+            }
+            else
+            {
+                float t = Math.Min(1, (l - l1) / l2);
+                g.DrawLines(p, new[] { a, b, new PointF(b.X + (c.X - b.X) * t, b.Y + (c.Y - b.Y) * t) });
+            }
+            g.Transform = gammal;
+        }
+
+        /// <summary>Tangenten som i skissen (.kap): vit med en kant som ger djup; nedtryckt sjunker den 2 px.</summary>
+        public static RectangleF Tangent(Graphics g, string text, float x, float y, bool stor, double vald, double nere = 0,
+            float minBredd = 0, double alfa = 1)
+        {
+            using var f = Typsnitt(600, stor ? 15 : 13);
+            float h = stor ? 40 : 26, botten = stor ? 4 : 3, radie = stor ? 9 : 6;
+            float b = TangentBredd(g, text, stor, minBredd);
+            float sjunk = (float)(Math.Clamp(nere, 0, 1) * (botten - 1));
+            var kant = Rorelse.Alfa(Rorelse.Blanda(TangentKant, MarinTryck, vald), alfa);
+            var ring = Rorelse.Alfa(Rorelse.Blanda(TangentKant, Marin, vald), alfa);
+            var yta = Rorelse.Alfa(Rorelse.Blanda(Color.White, Marin, vald), alfa);
+            using (var v = Rundad(new RectangleF(x - 1, y - 1, b + 2, h + 2), radie + 1))
+            using (var pe = new SolidBrush(ring))
+                g.FillPath(pe, v);
+            using (var v = Rundad(new RectangleF(x, y, b, h), radie))
+            using (var pe = new SolidBrush(kant))
+                g.FillPath(pe, v);
+            using (var v = Rundad(new RectangleF(x, y + sjunk, b, h - botten), radie))
+            using (var pe = new SolidBrush(yta))
+                g.FillPath(pe, v);
+            float tb = Bredd(g, text, f);
+            float bas = y + sjunk + (h - botten) / 2 + f.Size * 0.36f;
+            Text(g, text, f, Rorelse.Alfa(Rorelse.Blanda(Marin, Color.White, vald), alfa), x + (b - tb) / 2, bas);
+            return new RectangleF(x, y, b, h);
+        }
+
+        public static float TangentBredd(Graphics g, string text, bool stor, float minBredd = 0)
+        {
+            using var f = Typsnitt(600, stor ? 15 : 13);
+            return Math.Max(Math.Max(stor ? 56 : 30, minBredd), Bredd(g, text, f) + (stor ? 24 : 16));
         }
 
         public static Graphics Rityta(Bitmap bmp)

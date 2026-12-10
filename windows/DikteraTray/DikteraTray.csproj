@@ -10,7 +10,7 @@
     <Product>Diktera</Product>
     <Company>SiffraLabs</Company>
     <Description>Gratis, lokal diktering på svenska för Windows (100 % offline).</Description>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <ApplicationIcon>Resurser\diktera.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>

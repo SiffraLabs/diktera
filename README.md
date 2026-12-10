@@ -51,21 +51,29 @@ All tal-till-text körs **helt lokalt på din egen dator** med **Klang Pianissim
 
 <p>
 <img src="docs/bilder/cellen.png" width="340" alt="Diktera öppnad från ikonen vid klockan: läget Redo, knappen F9, mikrofonen och dagens antal ord">
-<img src="docs/bilder/baren.png" width="250" alt="Baren medan man pratar: Spelar in, släpp F9 när du är klar, med ljudnivån och tiden">
+<img src="docs/bilder/baren.png" width="300" alt="Baren medan man pratar: ljudvågen, tiden och knappen F9">
 </p>
 
-Diktera är ikonen **Dk** vid klockan. Klicka på den för att öppna fönstret (till vänster ovan); klicka utanför så stängs det. Medan du håller in knappen och pratar syns en liten bar ovanför Aktivitetsfältet (till höger ovan). Vill du bara ha ikonen: högerklicka och slå av **Visa baren medan du pratar**.
+Diktera är ikonen **Dk** vid klockan. Klicka på den för att öppna fönstret (till vänster ovan); klicka utanför så stängs det. Första gången Diktera startar visar den ett välkomstfönster i tre steg: välj knappen, prova mikrofonen och vänta in den svenska modellen.
 
-Ikonen visar läget:
-- **Korallröd:** Redo. Håll in knappen och prata.
-- **Mörkblå:** Spelar in och skriver texten där markören står.
-- **Grå:** Laddar språkmodellen eller startar.
+Medan du håller in knappen och pratar syns en liten bar ovanför Aktivitetsfältet (till höger ovan). Den visar:
+- **Ljudvågen och tiden** medan du pratar, och **Skriver** när du släppt knappen.
+- **Hur många ord** som skrevs och i vilken app, och sedan glider den ner.
+- **Hämtar svenska modellen** med hur långt hämtningen kommit, om du trycker innan modellen är klar.
+- **Ingen mikrofon** eller **Motorn svarar inte**, med en knapp som rättar det.
+- **Texten ligger i Urklipp** när appen du skriver i inte tar emot text (till exempel ett program som körs som administratör). Klistra in med Ctrl+V.
 
-Klicka på **Inställningar** i fönstret, eller högerklicka på ikonen, för att:
-- **Byta push-to-talk-knapp:** `Mouse5` (framåt), `Mouse4` (bakåt), `Höger Ctrl` eller `F9` (perfekt för laptop).
-- **Välja mikrofon:** Lista över alla anslutna mikrofoner i Windows.
-- **Öppna ordlista (`replacements.json`):** Lägg till egna ersättningar (t.ex. `"Siffra Labs": "SiffraLabs"`). Finns också som **Ordlista** i fönstret.
-- **Starta med Windows:** Enkel kryssruta.
+Vill du bara ha ikonen: **Inställningar → Allmänt → Bara ikonen**.
+
+<p><img src="docs/bilder/installningar.png" width="560" alt="Inställningarna: sidan Knappen med fyra knappar att välja mellan"></p>
+
+Klicka på **Inställningar** i fönstret för att:
+- **Byta knapp:** musens framåt- eller bakåtknapp, `Höger Ctrl` eller `F9` (bra på en bärbar dator). Du kan också trycka på knappen du vill ha, så väljs den.
+- **Välja mikrofon:** alla mikrofoner i Windows, med en mätare som visar att den hör dig.
+- **Ändra ordlistan:** skriv det du säger och det som ska skrivas, till exempel `Siffra Labs` → `SiffraLabs`, och tryck Enter. Ändringen gäller direkt.
+- **Starta med Windows.**
+
+När det finns en ny version av Diktera på GitHub säger en liten ruta vid klockan det. Ordlistan och inställningarna följer med när du uppdaterar.
 
 ---
 
@@ -105,10 +113,10 @@ Nej. Efter att språkmodellen laddats ner en gång från Hugging Face körs all 
 Ja! Standardmodellen (`KlangAI/pianissimo-sv-onnx` i `int8`) körs på CPU med 4 trådar och använder 0 MB VRAM.
 
 **Hur lägger jag till egna ord eller företagsnamn?**  
-Klicka på ikonen vid klockan → **Ordlista** och lägg till par som `"felhört ord": "Rätt stavning"`. Spara filen — det slår igenom direkt på nästa diktering.
+Klicka på ikonen vid klockan → **Ordlista**, skriv det felhörda ordet och den rätta stavningen och tryck Enter. Det gäller direkt på nästa diktering.
 
 **Varför funkar inte musens sidoknapp på min laptop?**  
-Om du saknar sidoknappar på musen: högerklicka på ikonen → **Push-to-talk-knapp** → välj **Höger Ctrl** eller **F9**.
+Om du saknar sidoknappar på musen: klicka på ikonen → **Inställningar** → **Knappen** och välj **Höger Ctrl** eller **F9**.
 
 ---
 
