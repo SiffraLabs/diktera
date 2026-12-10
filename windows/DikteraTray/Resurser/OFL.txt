@@ -1,3 +1,6 @@
+BeVietnamPro-*.ttf är Be Vietnam Pro, omgjorda från woff2. I BeVietnamPro-700.ttf heter familjen
+"Be Vietnam Pro Bold" (stilen Regular), så att Windows typsnittsritning väljer filen; formerna är oförändrade.
+
 Copyright 2021 The Be Vietnam Pro Project Authors (https://github.com/bettergui/BeVietnamPro),
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.

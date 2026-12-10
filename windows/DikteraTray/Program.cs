@@ -814,6 +814,7 @@ namespace DikteraTray
             Array.Clear(_nivaer, 0, _nivaer.Length);
             while (_nyaNivaer.TryDequeue(out _)) { }
             _inspelningStart = DateTime.UtcNow;
+            _toppDb = -30;
             RitaBaren();
             _barTimer.Start();
         }
@@ -836,7 +837,12 @@ namespace DikteraTray
             _baren.Visa(_nivaer, DateTime.UtcNow - _inspelningStart, TangentNamn(_triggerMode));
         }
 
-        /// <summary>Ljudnivån i två halvor per bit (20 per sekund), 0 vid −50 dB och 1 vid −12 dB.</summary>
+        private double _toppDb = -30;
+
+        /// <summary>
+        /// Ljudnivån i två halvor per bit (20 per sekund). Skalan följer talets egen topp (sjunker sakta, högst −40 dB),
+        /// så att vågen varierar som i skissen oavsett mikrofonens nivå: 30 dB under toppen är tyst, toppen är full höjd.
+        /// </summary>
         private void MatNiva(byte[] pcm)
         {
             int prov = pcm.Length / 2;
@@ -853,7 +859,9 @@ namespace DikteraTray
                 }
                 double rms = Math.Sqrt(summa / Math.Max(1, slut - start));
                 double db = 20 * Math.Log10(Math.Max(rms, 1e-6));
-                _nyaNivaer.Enqueue((float)Math.Clamp((db + 50) / 38, 0, 1));
+                _toppDb = Math.Max(Math.Max(db, _toppDb - 0.4), -40);
+                double lin = Math.Clamp((db - (_toppDb - 30)) / 30, 0, 1);
+                _nyaNivaer.Enqueue((float)(lin * lin));
             }
         }
 

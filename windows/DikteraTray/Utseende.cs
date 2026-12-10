@@ -46,11 +46,14 @@ namespace DikteraTray
             var bas = Hitta("Be Vietnam Pro");
             var medium = Hitta("Be Vietnam Pro Medium");
             var halvfet = Hitta("Be Vietnam Pro SemiBold");
+            // Fetstilen har eget familjenamn i filen: i samma familj som normalvikten ritar GDI+ annars en påhittad
+            // fetstil av normalvikten (tunnare strecken än typsnittets 700).
+            var fet = Hitta("Be Vietnam Pro Bold");
             var reserv = new FontFamily("Segoe UI");
             _vikter[400] = (bas ?? reserv, FontStyle.Regular);
             _vikter[500] = (medium ?? bas ?? reserv, FontStyle.Regular);
             _vikter[600] = (halvfet ?? bas ?? reserv, halvfet == null ? FontStyle.Bold : FontStyle.Regular);
-            _vikter[700] = (bas ?? reserv, FontStyle.Bold);
+            _vikter[700] = fet != null ? (fet, FontStyle.Regular) : (bas ?? reserv, FontStyle.Bold);
         }
 
         public static byte[] LasResurs(string namn)
