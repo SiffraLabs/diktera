@@ -38,17 +38,6 @@ namespace DikteraTray
     public sealed class TrayDictationApp : IDisposable
     {
         // --- Win32 Constants ---
-        private const int WH_KEYBOARD_LL = 13;
-        private const int WH_MOUSE_LL = 14;
-        private const int WM_KEYDOWN = 0x0100;
-        private const int WM_KEYUP = 0x0101;
-        private const int WM_SYSKEYDOWN = 0x0104;
-        private const int WM_SYSKEYUP = 0x0105;
-        private const int WM_XBUTTONDOWN = 0x020B;
-        private const int WM_XBUTTONUP = 0x020C;
-
-        private const int VK_RCONTROL = 0xA3;
-        private const int VK_F9 = 0x78;
         private const ushort VK_RETURN = 0x0D;
 
         private const uint INPUT_KEYBOARD = 1;
@@ -67,29 +56,6 @@ namespace DikteraTray
         private const string AUTOSTART_VALUE_NAME = "Diktera";
 
         // --- Win32 Structs ---
-        [StructLayout(LayoutKind.Sequential)]
-        private struct POINT { public int x; public int y; }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct MSLLHOOKSTRUCT
-        {
-            public POINT pt;
-            public uint mouseData;
-            public uint flags;
-            public uint time;
-            public IntPtr dwExtraInfo;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct KBDLLHOOKSTRUCT
-        {
-            public uint vkCode;
-            public uint scanCode;
-            public uint flags;
-            public uint time;
-            public IntPtr dwExtraInfo;
-        }
-
         [StructLayout(LayoutKind.Sequential)]
         private struct INPUT
         {
@@ -173,22 +139,9 @@ namespace DikteraTray
         }
 
         // --- Delegates ---
-        private delegate IntPtr LowLevelHookProc(int nCode, IntPtr wParam, IntPtr lParam);
         private delegate void WaveInProc(IntPtr hwi, uint uMsg, IntPtr dwInstance, IntPtr dwParam1, IntPtr dwParam2);
 
         // --- P/Invoke ---
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelHookProc lpfn, IntPtr hMod, uint dwThreadId);
-
-        [DllImport("user32.dll", SetLastError = true)]
-        private static extern bool UnhookWindowsHookEx(IntPtr hhk);
-
-        [DllImport("user32.dll")]
-        private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
-
-        [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
-        private static extern IntPtr GetModuleHandle(string? lpModuleName);
-
         [DllImport("user32.dll", SetLastError = true)]
         private static extern uint SendInput(uint nInputs, INPUT[] pInputs, int cbSize);
 
@@ -241,11 +194,8 @@ namespace DikteraTray
         private readonly object _logLock = new object();
         private readonly object _audioLock = new object();
 
-        private readonly LowLevelHookProc _mouseProc;
-        private readonly LowLevelHookProc _kbdProc;
         private readonly WaveInProc _waveProc;
-        private IntPtr _mouseHookId = IntPtr.Zero;
-        private IntPtr _kbdHookId = IntPtr.Zero;
+        private Knappen? _knappen;
 
         private volatile bool _isRecording;
         private volatile bool _isConnected;
@@ -296,8 +246,6 @@ namespace DikteraTray
                 _triggerMode = parsedMode;
             }
 
-            _mouseProc = MouseHookCallback;
-            _kbdProc = KeyboardHookCallback;
             _waveProc = OnWaveInCallback;
 
             EnsureDefaultReplacements();
@@ -359,9 +307,9 @@ namespace DikteraTray
             catch { }
         }
 
-        private void Log(string msg)
+        private void Log(string msg, DateTime? nar = null)
         {
-            string line = DateTime.Now.ToString("HH:mm:ss") + " " + msg;
+            string line = (nar ?? DateTime.Now).ToString("HH:mm:ss.fff") + " " + msg;
             lock (_logLock)
             {
                 try { File.AppendAllText(_logPath, line + Environment.NewLine, Encoding.UTF8); } catch { }
@@ -645,6 +593,7 @@ namespace DikteraTray
         private void SelectTrigger(TriggerMode mode)
         {
             _triggerMode = mode;
+            if (_knappen != null) _knappen.Lage = mode;
             foreach (var kv in _triggerItems)
             {
                 kv.Value.Checked = (kv.Key == mode);
@@ -752,15 +701,12 @@ namespace DikteraTray
             _barTimer = new System.Windows.Forms.Timer { Interval = 50 };
             _barTimer.Tick += (_, _) => RitaBaren();
 
-            using (var curProcess = Process.GetCurrentProcess())
-            using (var curModule = curProcess.MainModule)
-            {
-                IntPtr hMod = GetModuleHandle(curModule?.ModuleName);
-                _mouseHookId = SetWindowsHookEx(WH_MOUSE_LL, _mouseProc, hMod, 0);
-                _kbdHookId = SetWindowsHookEx(WH_KEYBOARD_LL, _kbdProc, hMod, 0);
-            }
-
-            if (_mouseHookId == IntPtr.Zero && _kbdHookId == IntPtr.Zero)
+            // Knappen lyssnas på i en egen tråd, så att ett släpp inte tappas när datorn är upptagen (se Knappen.cs)
+            _knappen = new Knappen(_triggerMode);
+            _knappen.Ned += BeginPushToTalk;
+            _knappen.Upp += EndPushToTalk;
+            _knappen.Logg += text => Task.Run(() => Log(text));
+            if (!_knappen.Starta())
             {
                 Log("[FEL] Kunde inte installera globala hooks.");
                 MessageBox.Show("Kunde inte installera globala tangent-/mushooks.", "Diktera", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -790,6 +736,8 @@ namespace DikteraTray
         {
             if (_isRecording) return;
             _isRecording = true;
+            var nar = DateTime.Now;
+            Task.Run(() => Log("[KNAPP] Nedtryckt", nar));
             UpdateTrayState("Spelar in…");
             _uiCtx?.Post(_ => StartaBaren(), null);
             Task.Run(StartRecording);
@@ -799,6 +747,8 @@ namespace DikteraTray
         {
             if (!_isRecording) return;
             _isRecording = false;
+            var nar = DateTime.Now;
+            Task.Run(() => Log("[KNAPP] Släppt", nar));
             UpdateTrayState("Redo");
             _uiCtx?.Post(_ => StoppaBaren(), null);
             Task.Run(() =>
@@ -863,47 +813,6 @@ namespace DikteraTray
                 double lin = Math.Clamp((db - (_toppDb - 30)) / 30, 0, 1);
                 _nyaNivaer.Enqueue((float)(lin * lin));
             }
-        }
-
-        private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
-        {
-            if (nCode >= 0 && (_triggerMode == TriggerMode.Mouse5 || _triggerMode == TriggerMode.Mouse4))
-            {
-                int msg = wParam.ToInt32();
-                if (msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP)
-                {
-                    var hookStruct = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
-                    int xButton = (int)((hookStruct.mouseData >> 16) & 0xFFFF);
-                    int target = _triggerMode == TriggerMode.Mouse5 ? 2 : 1;
-                    if (xButton == target)
-                    {
-                        if (msg == WM_XBUTTONDOWN) BeginPushToTalk();
-                        else EndPushToTalk();
-                        return (IntPtr)1;
-                    }
-                }
-            }
-            return CallNextHookEx(_mouseHookId, nCode, wParam, lParam);
-        }
-
-        private IntPtr KeyboardHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
-        {
-            if (nCode >= 0 && (_triggerMode == TriggerMode.RightCtrl || _triggerMode == TriggerMode.F9))
-            {
-                int msg = wParam.ToInt32();
-                if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN || msg == WM_KEYUP || msg == WM_SYSKEYUP)
-                {
-                    var kb = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
-                    uint targetVk = _triggerMode == TriggerMode.RightCtrl ? (uint)VK_RCONTROL : (uint)VK_F9;
-                    if (kb.vkCode == targetVk)
-                    {
-                        if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) BeginPushToTalk();
-                        else EndPushToTalk();
-                        return (IntPtr)1;
-                    }
-                }
-            }
-            return CallNextHookEx(_kbdHookId, nCode, wParam, lParam);
         }
 
         private void EnqueueControl(string json)
@@ -1190,16 +1099,8 @@ namespace DikteraTray
         {
             _cts.Cancel();
             StopRecording();
-            if (_mouseHookId != IntPtr.Zero)
-            {
-                UnhookWindowsHookEx(_mouseHookId);
-                _mouseHookId = IntPtr.Zero;
-            }
-            if (_kbdHookId != IntPtr.Zero)
-            {
-                UnhookWindowsHookEx(_kbdHookId);
-                _kbdHookId = IntPtr.Zero;
-            }
+            _knappen?.Dispose();
+            _knappen = null;
             if (_tray != null)
             {
                 _tray.Visible = false;
