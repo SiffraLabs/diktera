@@ -1,3 +1,3 @@
 """Diktera – Lokal live-streamande diktering på svenska (by SiffraLabs)."""
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"

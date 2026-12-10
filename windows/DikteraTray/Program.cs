@@ -242,6 +242,7 @@ namespace DikteraTray
         private string? _nyVersion;
         private string _nyVersionSida = "https://github.com/SiffraLabs/diktera/releases/latest";
         private readonly StringBuilder _urklipp = new StringBuilder();
+        private readonly Utmatning _utmatning; // texten ett tecken i taget i takten Jämn (Utmatning.cs)
         private const long ModellBytes = 660_000_000;
 
         // Provläge: DIKTERA_LJUDFIL pekar på en wav-fil (16 kHz, mono, 16 bit) som spelas i stället för mikrofonen.
@@ -273,6 +274,7 @@ namespace DikteraTray
 
             EnsureDefaultReplacements();
             _ordlista = new Ordlista(_replacementsPath);
+            _utmatning = new Utmatning(SkrivEllerUrklipp);
             SelectMicrophoneByName(_config.MicName);
         }
 
@@ -689,6 +691,7 @@ namespace DikteraTray
                 return;
             }
             _isRecording = true;
+            _utmatning.Tryck();
             Interlocked.Increment(ref _inspelningNr);
             Interlocked.Exchange(ref _sessionOrd, 0);
             var fonster = GetForegroundWindow();
@@ -708,6 +711,7 @@ namespace DikteraTray
             }
             if (!_isRecording) return;
             _isRecording = false;
+            _utmatning.Slapp();
             var nar = DateTime.Now;
             Task.Run(() => Log("[KNAPP] Släppt", nar));
             UpdateTrayState("Redo");
@@ -1243,7 +1247,7 @@ namespace DikteraTray
                         if (!string.IsNullOrEmpty(text))
                         {
                             Log("[TXT] " + text);
-                            SkrivEllerUrklipp(text);
+                            _utmatning.Lagg(text);
                             RaknaOrd(text);
                             Interlocked.Add(ref _sessionOrd, text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length);
                             UpdateTrayState(null);
@@ -1251,7 +1255,8 @@ namespace DikteraTray
                     }
                     else if (msgType == "done")
                     {
-                        _uiCtx?.Post(_ => SkrivetKlart(), null);
+                        // Bocken först när sista tecknet är skrivet
+                        _utmatning.NarTom(() => _uiCtx?.Post(_ => SkrivetKlart(), null));
                     }
                     else if (msgType == "ready")
                     {
@@ -1268,11 +1273,11 @@ namespace DikteraTray
         /// Skriver texten där markören står. Kör appen i förgrunden som administratör tar Windows inte emot den från
         /// Diktera; då läggs texten i Urklipp och Baren säger det (Fel: Texten ligger i Urklipp, Ctrl+V).
         /// </summary>
-        private void SkrivEllerUrklipp(string text)
+        private bool SkrivEllerUrklipp(string text)
         {
             var fonster = GetForegroundWindow();
             bool ok = !ArSkyddad(fonster) && TypeUnicode(text);
-            if (ok) { lock (_urklipp) _urklipp.Clear(); return; }
+            if (ok) { lock (_urklipp) _urklipp.Clear(); return true; }
             string allt;
             lock (_urklipp) { _urklipp.Append(text); allt = _urklipp.ToString(); }
             Log("[FEL] Texten gick inte att skriva, lagd i Urklipp");
@@ -1281,6 +1286,7 @@ namespace DikteraTray
                 try { Clipboard.SetText(allt); } catch { }
                 _baren?.Byt(BarLage.Fel);
             }, null);
+            return false;
         }
 
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
@@ -1357,6 +1363,7 @@ namespace DikteraTray
         {
             _cts.Cancel();
             StopRecording();
+            _utmatning.Dispose();
             _prov.Dispose();
             _knappen?.Dispose();
             _knappen = null;
