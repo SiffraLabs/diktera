@@ -1,0 +1,295 @@
+"""LocalAgreement-2 streaming transcriber powered by KlangAI/pianissimo-sv-onnx."""
+
+from __future__ import annotations
+
+import os
+import shutil
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+import onnx_asr
+
+from .paths import get_cache_dir
+from .text_utils import (
+    SAMPLE_RATE,
+    ReplacementDictionary,
+    WordToken,
+    is_hallucination,
+    near_same_word,
+    strip_committed_overlap,
+)
+
+DEFAULT_PIANISSIMO_MODEL = "KlangAI/pianissimo-sv-onnx"
+
+
+def _ensure_local_model_dir(model_id: str, quantization: str | None) -> Path:
+    """Download and flatten HF snapshot files so ONNX Runtime can load external .data weights."""
+    from huggingface_hub import snapshot_download
+
+    allow = ["*.json", "vocab.txt"]
+    if quantization:
+        allow.append(f"*.{quantization}.onnx*")
+    else:
+        allow.extend(["encoder-model.onnx", "encoder-model.onnx.data", "decoder_joint-model.onnx"])
+
+    snap = Path(snapshot_download(model_id, allow_patterns=allow))
+    safe_name = model_id.replace("/", "__")
+    suffix = f"-{quantization}" if quantization else ""
+    target_dir = get_cache_dir() / f"{safe_name}{suffix}"
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    for src_file in snap.iterdir():
+        if not src_file.is_file():
+            continue
+        dst = target_dir / src_file.name
+        if not dst.exists():
+            resolved = src_file.resolve()
+            try:
+                os.link(resolved, dst)
+            except OSError:
+                shutil.copy2(resolved, dst)
+    return target_dir
+
+
+def load_pianissimo_model(
+    model_id: str = DEFAULT_PIANISSIMO_MODEL,
+    device: str = "cpu",
+    quantization: str | None = "int8",
+    cpu_threads: int = 4,
+):
+    """Load KlangAI/pianissimo-sv-onnx (int8 on CPU = ~180 ms/step, 0 MB VRAM)."""
+    import onnxruntime as ort
+
+    local_dir = _ensure_local_model_dir(model_id, quantization)
+    providers = (
+        ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        if device == "cuda"
+        else ["CPUExecutionProvider"]
+    )
+    so = ort.SessionOptions()
+    so.intra_op_num_threads = cpu_threads
+    so.inter_op_num_threads = 1
+    model = onnx_asr.load_model(
+        model_id,
+        path=str(local_dir),
+        quantization=quantization,
+        providers=providers,
+        sess_options=so,
+    ).with_timestamps()
+
+    # Warmup ONNX Runtime session
+    dummy = np.zeros(int(0.5 * SAMPLE_RATE), dtype=np.float32)
+    model.recognize(dummy, sample_rate=SAMPLE_RATE)
+    return model
+
+
+def _tokens_to_words(tokens: list[str], timestamps: list[float], offset: float) -> list[WordToken]:
+    raw_words: list[tuple[float, float, str]] = []
+    cur_text = ""
+    cur_start = 0.0
+    cur_last_ts = 0.0
+    for tok, ts in zip(tokens, timestamps):
+        if not tok:
+            continue
+        t_abs = offset + float(ts)
+        if not cur_text or tok[0].isspace():
+            if cur_text:
+                raw_words.append((cur_start, cur_last_ts, cur_text))
+            cur_text = tok
+            cur_start = t_abs
+            cur_last_ts = t_abs
+        else:
+            cur_text += tok
+            cur_last_ts = t_abs
+    if cur_text:
+        raw_words.append((cur_start, cur_last_ts, cur_text))
+
+    words: list[WordToken] = []
+    for i, (start, last_ts, text) in enumerate(raw_words):
+        if i + 1 < len(raw_words):
+            next_start = raw_words[i + 1][0]
+            end = max(last_ts + 0.08, min(next_start, last_ts + 0.25))
+        else:
+            end = last_ts + 0.14
+        words.append(WordToken(start=start, end=end, word=text))
+    return words
+
+
+class PianissimoStreamingTranscriber:
+    """Ultra-low-latency LocalAgreement-2 streamer using KlangAI/pianissimo-sv-onnx."""
+
+    def __init__(
+        self,
+        model,
+        min_chunk_seconds: float = 0.18,
+        edge_margin_seconds: float = 0.24,
+        force_commit_age_seconds: float = 0.90,
+        max_buffer_seconds: float = 8.0,
+        rms_threshold: float = 0.003,
+        replacements_path: str | Path | None = None,
+    ) -> None:
+        self.model = model
+        self.min_chunk_seconds = min_chunk_seconds
+        self.edge_margin_seconds = edge_margin_seconds
+        self.force_commit_age_seconds = force_commit_age_seconds
+        self.max_buffer_seconds = max_buffer_seconds
+        self.rms_threshold = rms_threshold
+        self.dictionary = ReplacementDictionary(replacements_path)
+        self._lock = threading.Lock()
+        self.reset()
+
+    def reset(self) -> None:
+        self.dictionary.reload_if_changed()
+        with self._lock:
+            self.audio_buffer = np.zeros(0, dtype=np.float32)
+            self.buffer_time_offset: float = 0.0
+            self.last_committed_end: float = 0.0
+            self.last_hypothesis: list[WordToken] = []
+            self.committed_norms: list[str] = []
+            self.has_emitted_any: bool = False
+            self.samples_since_last_infer: int = 0
+
+    def feed_pcm16(self, pcm_bytes: bytes) -> None:
+        if not pcm_bytes:
+            return
+        samples = np.frombuffer(pcm_bytes, dtype=np.int16).astype(np.float32) / 32768.0
+        with self._lock:
+            self.audio_buffer = np.concatenate((self.audio_buffer, samples))
+            self.samples_since_last_infer += len(samples)
+
+    def _recognize_snapshot(
+        self,
+        audio: np.ndarray,
+        offset: float,
+        last_committed_end: float,
+        committed_norms: list[str],
+    ) -> tuple[list[WordToken], float]:
+        t0 = time.perf_counter()
+        if len(audio) < int(0.15 * SAMPLE_RATE):
+            return [], 0.0
+
+        rms = float(np.sqrt(np.mean(audio**2)))
+        if rms < self.rms_threshold:
+            return [], 0.0
+
+        res = self.model.recognize(audio, sample_rate=SAMPLE_RATE)
+        words = _tokens_to_words(res.tokens, res.timestamps, offset)
+
+        if last_committed_end > 0.0:
+            words = [w for w in words if w.start >= last_committed_end - 0.06]
+
+        words = strip_committed_overlap(words, committed_norms)
+
+        while words and committed_norms and near_same_word(words[0].norm, committed_norms[-1]):
+            words.pop(0)
+
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
+        return words, elapsed_ms
+
+    def _format_emission(self, tokens: list[WordToken]) -> str:
+        raw = "".join(t.word for t in tokens)
+        if is_hallucination(raw):
+            return ""
+        raw = self.dictionary.apply(raw)
+        if not self.has_emitted_any:
+            raw = raw.lstrip()
+        else:
+            if raw and not raw[0].isspace() and raw[0] not in ".,!?;:)":
+                raw = " " + raw
+        if raw:
+            self.has_emitted_any = True
+            for t in tokens:
+                if t.norm:
+                    self.committed_norms.append(t.norm)
+            if len(self.committed_norms) > 32:
+                self.committed_norms = self.committed_norms[-32:]
+        return raw
+
+    def _maybe_trim_buffer_locked(self) -> None:
+        buf_duration = len(self.audio_buffer) / SAMPLE_RATE
+        if buf_duration <= self.max_buffer_seconds:
+            return
+        cut_abs = self.last_committed_end - 0.8
+        cut_rel = cut_abs - self.buffer_time_offset
+        if cut_rel > 1.2:
+            cut_samples = min(int(cut_rel * SAMPLE_RATE), len(self.audio_buffer))
+            self.audio_buffer = self.audio_buffer[cut_samples:]
+            self.buffer_time_offset += cut_samples / SAMPLE_RATE
+
+    def step(self) -> tuple[str, str, float]:
+        min_samples = int(self.min_chunk_seconds * SAMPLE_RATE)
+        with self._lock:
+            if self.samples_since_last_infer < min_samples or len(self.audio_buffer) < min_samples:
+                return "", "", 0.0
+            self.samples_since_last_infer = 0
+            audio_snap = self.audio_buffer.copy()
+            offset_snap = self.buffer_time_offset
+            last_committed_snap = self.last_committed_end
+            committed_norms_snap = list(self.committed_norms)
+
+        audio_end = offset_snap + (len(audio_snap) / SAMPLE_RATE)
+        current_words, infer_ms = self._recognize_snapshot(
+            audio_snap, offset_snap, last_committed_snap, committed_norms_snap
+        )
+
+        with self._lock:
+            if not current_words:
+                self.last_hypothesis = []
+                return "", "", infer_ms
+
+            safe_cutoff = audio_end - self.edge_margin_seconds
+            agree_count = 0
+            for prev_w, curr_w in zip(self.last_hypothesis, current_words):
+                if curr_w.end > safe_cutoff:
+                    break
+                if prev_w.norm and prev_w.norm == curr_w.norm:
+                    agree_count += 1
+                else:
+                    break
+
+            force_cutoff = audio_end - self.force_commit_age_seconds
+            age_count = 0
+            for curr_w in current_words:
+                if curr_w.end <= force_cutoff:
+                    age_count += 1
+                else:
+                    break
+
+            commit_count = max(agree_count, age_count)
+            committed_tokens = current_words[:commit_count]
+            remaining_tokens = current_words[commit_count:]
+
+            emitted = ""
+            if committed_tokens:
+                self.last_committed_end = committed_tokens[-1].end
+                emitted = self._format_emission(committed_tokens)
+                self._maybe_trim_buffer_locked()
+
+            self.last_hypothesis = remaining_tokens
+            tentative = "".join(t.word for t in remaining_tokens).strip()
+            return emitted, tentative, infer_ms
+
+    def finish(self) -> tuple[str, float]:
+        with self._lock:
+            audio_snap = self.audio_buffer.copy()
+            offset_snap = self.buffer_time_offset
+            last_committed_snap = self.last_committed_end
+            committed_norms_snap = list(self.committed_norms)
+
+        if len(audio_snap) < int(0.15 * SAMPLE_RATE):
+            self.reset()
+            return "", 0.0
+
+        final_words, infer_ms = self._recognize_snapshot(
+            audio_snap, offset_snap, last_committed_snap, committed_norms_snap
+        )
+        with self._lock:
+            emitted = ""
+            if final_words:
+                emitted = self._format_emission(final_words)
+                if emitted and not emitted.endswith(" "):
+                    emitted += " "
+        self.reset()
+        return emitted, infer_ms

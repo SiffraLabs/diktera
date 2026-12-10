@@ -1,0 +1,83 @@
+name: Release Windows Installer
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Run tests before packaging
+        run: pytest -v
+
+      - name: Build diktoflow-server.exe bundle (PyInstaller)
+        run: |
+          pyinstaller --noconfirm --onedir --noconsole `
+            --name diktoflow-server `
+            --collect-all onnx_asr `
+            --collect-all onnxruntime `
+            src/diktoflow/__main__.py
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Publish DiktoFlow.exe (Windows Tray)
+        run: |
+          dotnet publish windows/DiktoFlowTray/DiktoFlowTray.csproj `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -o dist/tray
+
+      - name: Build Portable ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist/portable/server | Out-Null
+          Copy-Item dist/tray/DiktoFlow.exe dist/portable/
+          Copy-Item -Recurse dist/diktoflow-server/* dist/portable/server/
+          Copy-Item LICENSE dist/portable/
+          Compress-Archive -Path dist/portable/* -DestinationPath dist/DiktoFlow-Windows-x64-Portable.zip -Force
+
+      - name: Build Inno Setup Installer (.exe)
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y
+          }
+          & $iscc windows/installer/DiktoFlow.iss
+
+      - name: Upload Build Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: diktoflow-windows-release
+          path: |
+            windows/installer/Output/DiktoFlow-Setup-*.exe
+            dist/DiktoFlow-Windows-x64-Portable.zip
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            windows/installer/Output/DiktoFlow-Setup-*.exe
+            dist/DiktoFlow-Windows-x64-Portable.zip
