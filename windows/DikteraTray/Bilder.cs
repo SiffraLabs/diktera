@@ -46,15 +46,12 @@ namespace DikteraTray
                     bmp.Save(Path.Combine(mapp, $"baren-mik-{fel.ToString().ToLower()}-{pct}.png"), ImageFormat.Png);
                     Klocka.Fast = 100;
                 }
-                // Menyn vid högerklick, skisserna A, B och C (SFLABS-P2-101)
+                // Menyn vid högerklick (SFLABS-P2-101)
                 var mikar = new List<(int, string)> { (0, "Mikrofonmatris (Realtek Audio)"), (1, "Jabra Evolve2 65") };
-                foreach (MenyStil st in Enum.GetValues(typeof(MenyStil)))
-                {
-                    var meny = new Menyn(new MenyData("Redo", Utseende.PrickRedo, "F9", mikar, 0, "Mikrofonmatris (Realtek Audio)", "0.4.1")) { Stil = st };
-                    foreach (string? over in new[] { null, st == MenyStil.A ? "mik" : st == MenyStil.B ? "mik:1" : "inst" })
-                        using (var b = meny.Skiss(s, over))
-                            b.Save(Path.Combine(mapp, $"meny-{st.ToString().ToLower()}{(over == null ? "" : "-hover")}-{pct}.png"), ImageFormat.Png);
-                }
+                var meny = new Menyn(new MenyData("Redo", Utseende.PrickRedo, "F9", mikar, 0, "0.4.1"));
+                foreach (string? over in new[] { null, "mik:1" })
+                    using (var b = meny.Skiss(s, over))
+                        b.Save(Path.Combine(mapp, $"meny{(over == null ? "" : "-hover")}-{pct}.png"), ImageFormat.Png);
                 using (var cell = Cellen.RitaMedSkugga(new CellData("Redo", Utseende.PrickRedo, "F9", "Jabra Evolve2 65", "1 284 ord"), s, out _, out _))
                     cell.Save(Path.Combine(mapp, $"cellen-{pct}.png"), ImageFormat.Png);
                 var notis = new Notis();

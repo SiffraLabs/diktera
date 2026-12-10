@@ -409,18 +409,10 @@ namespace DikteraTray
             _cellen.Oppna();
         }
 
-        /// <summary>Stilen på menyn: B tills Sami valt bland skisserna (--meny a|b|c väljer för prov och bilder).</summary>
-        private MenyStil MenyStilen()
-        {
-            int i = Array.IndexOf(_args, "--meny");
-            if (i >= 0 && i + 1 < _args.Length && Enum.TryParse<MenyStil>(_args[i + 1], true, out var st)) return st;
-            return MenyStil.B;
-        }
-
         private MenyData MenynsData()
         {
             var c = CellensData();
-            return new MenyData(c.Lage, c.Prick, c.Tangent, ListMicrophones(), _micDeviceId, _micDeviceId == WAVE_MAPPER ? "Standard" : _micName, _nyVersion);
+            return new MenyData(c.Lage, c.Prick, c.Tangent, ListMicrophones(), _micDeviceId, _nyVersion);
         }
 
         private void VaxlaMenyn(Point vid)
@@ -444,7 +436,6 @@ namespace DikteraTray
             switch (id)
             {
                 case "inst": VisaFonster(Sida.Allmant); break;
-                case "mik": VisaFonster(Sida.Mikrofon); break;
                 case "ord": VisaFonster(Sida.Ordlista); break;
                 case "upp": Uppdatera(); break;
                 case "avsluta": Avsluta(); break;
@@ -662,7 +653,7 @@ namespace DikteraTray
             };
 
             _cellen = new Cellen(CellensData());
-            _menyn = new Menyn(MenynsData()) { Stil = MenyStilen() };
+            _menyn = new Menyn(MenynsData());
             _menyn.Klickad += MenyVal;
             _cellen.OrdlistaKlickad += () => VisaFonster(Sida.Ordlista);
             _cellen.InstallningarKlickad += () => VisaFonster(Sida.Allmant);
@@ -720,7 +711,7 @@ namespace DikteraTray
                 _uiCtx.Post(_ => VisaFonster(sida), null);
             }
             if (Array.IndexOf(_args, "--ny-version") >= 0) _uiCtx.Post(_ => { _nyVersion = "0.3.1"; _notis?.Visa("0.3.1"); }, null);
-            // Diktera.exe --meny <a|b|c>: öppnar menyn vid klockan när motorn svarat (högst 40 s), för prov och skärmbilder
+            // Diktera.exe --meny: öppnar menyn vid klockan när motorn svarat (högst 40 s), för prov och skärmbilder
             if (Array.IndexOf(_args, "--meny") >= 0)
                 Task.Run(async () =>
                 {
