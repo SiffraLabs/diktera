@@ -1,4 +1,4 @@
-"""Optional KB-Whisper streaming backend (requires `diktoflow[gpu]` / faster-whisper)."""
+"""Optional KB-Whisper streaming backend (requires `diktera[gpu]` / faster-whisper)."""
 
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ def load_whisper_model(
         from faster_whisper import WhisperModel
     except ImportError as exc:
         raise RuntimeError(
-            "Whisper-backend kräver extra GPU-beroenden. Installera med: pip install 'diktoflow[gpu]'"
+            "Whisper-backend kräver extra GPU-beroenden. Installera med: pip install 'diktera[gpu]'"
         ) from exc
 
     model = WhisperModel(model_id, device=device, compute_type=compute_type)

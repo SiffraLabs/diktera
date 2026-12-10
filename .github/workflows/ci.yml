@@ -34,4 +34,4 @@ jobs:
           dotnet-version: "8.0.x"
 
       - name: Build Windows Tray App
-        run: dotnet build windows/DiktoFlowTray/DiktoFlowTray.csproj -c Release
+        run: dotnet build windows/DikteraTray/DikteraTray.csproj -c Release

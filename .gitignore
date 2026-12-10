@@ -6,8 +6,8 @@ build/
 *.spec
 .models/
 .pytest_cache/
-windows/DiktoFlowTray/bin/
-windows/DiktoFlowTray/obj/
+windows/DikteraTray/bin/
+windows/DikteraTray/obj/
 windows/installer/Output/
 *.log
 internt/

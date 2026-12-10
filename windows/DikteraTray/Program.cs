@@ -15,7 +15,7 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
-namespace DiktoFlowTray
+namespace DikteraTray
 {
     public enum TriggerMode
     {
@@ -30,6 +30,9 @@ namespace DiktoFlowTray
         public string Trigger { get; set; } = "Mouse5";
         public string MicName { get; set; } = "";
         public string ServerUrl { get; set; } = "ws://127.0.0.1:8765";
+        public bool VisaBaren { get; set; } = true;
+        public string OrdDatum { get; set; } = "";
+        public int OrdIDag { get; set; }
     }
 
     public sealed class TrayDictationApp : IDisposable
@@ -61,7 +64,7 @@ namespace DiktoFlowTray
         private const int NUM_BUFFERS = 6;
 
         private const string AUTOSTART_REG_PATH = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string AUTOSTART_VALUE_NAME = "DiktoFlow";
+        private const string AUTOSTART_VALUE_NAME = "Diktera";
 
         // --- Win32 Structs ---
         [StructLayout(LayoutKind.Sequential)]
@@ -259,16 +262,32 @@ namespace DiktoFlowTray
         private Icon? _iconGreen;
         private Icon? _iconRed;
         private SynchronizationContext? _uiCtx;
+        private ContextMenuStrip? _menu;
+        private Cellen? _cellen;
+        private Baren? _baren;
+        private System.Windows.Forms.Timer? _barTimer;
+        private DateTime _inspelningStart;
+        private readonly float[] _nivaer = new float[Baren.Staplar];
+        private readonly ConcurrentQueue<float> _nyaNivaer = new ConcurrentQueue<float>();
+        private bool _forstaStart;
+        private readonly bool _visaCellen;
 
-        public TrayDictationApp()
+        // Provläge: DIKTERA_LJUDFIL pekar på en wav-fil (16 kHz, mono, 16 bit) som spelas i stället för mikrofonen.
+        private readonly string? _ljudfil = Environment.GetEnvironmentVariable("DIKTERA_LJUDFIL");
+        private CancellationTokenSource? _filCts;
+
+        public TrayDictationApp(bool visaCellen = false)
         {
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            _appDataDir = Path.Combine(appData, "DiktoFlow");
+            _appDataDir = Path.Combine(appData, "Diktera");
             _configPath = Path.Combine(_appDataDir, "config.json");
-            _logPath = Path.Combine(_appDataDir, "diktoflow.log");
+            _logPath = Path.Combine(_appDataDir, "diktera.log");
             _replacementsPath = Path.Combine(_appDataDir, "replacements.json");
 
             Directory.CreateDirectory(_appDataDir);
+            FlyttaFranDiktoFlow(Path.Combine(appData, "DiktoFlow"));
+            _forstaStart = !File.Exists(_configPath);
+            _visaCellen = visaCellen;
             try { File.WriteAllText(_logPath, "", Encoding.UTF8); } catch { }
 
             _config = LoadConfig();
@@ -283,6 +302,20 @@ namespace DiktoFlowTray
 
             EnsureDefaultReplacements();
             SelectMicrophoneByName(_config.MicName);
+        }
+
+        /// <summary>Inställningar och ordlista från DiktoFlow 0.1.0 följer med till Diktera.</summary>
+        private void FlyttaFranDiktoFlow(string gammal)
+        {
+            foreach (string fil in new[] { "config.json", "replacements.json" })
+            {
+                try
+                {
+                    string fran = Path.Combine(gammal, fil), till = Path.Combine(_appDataDir, fil);
+                    if (File.Exists(fran) && !File.Exists(till)) File.Copy(fran, till);
+                }
+                catch { }
+            }
         }
 
         private AppConfig LoadConfig()
@@ -320,7 +353,7 @@ namespace DiktoFlowTray
             if (File.Exists(_replacementsPath)) return;
             try
             {
-                string starter = "{\r\n  \"SAAS\": \"SaaS\",\r\n  \"Siffra Labs\": \"SiffraLabs\",\r\n  \"Dikto Flow\": \"DiktoFlow\"\r\n}\r\n";
+                string starter = "{\r\n  \"SAAS\": \"SaaS\",\r\n  \"Siffra Labs\": \"SiffraLabs\"\r\n}\r\n";
                 File.WriteAllText(_replacementsPath, starter, Encoding.UTF8);
             }
             catch { }
@@ -335,23 +368,6 @@ namespace DiktoFlowTray
             }
         }
 
-        private static Icon CreateDotIcon(Color color)
-        {
-            using var bmp = new Bitmap(16, 16);
-            using var g = Graphics.FromImage(bmp);
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Color.Transparent);
-            using (var brush = new SolidBrush(color))
-            {
-                g.FillEllipse(brush, 2, 2, 12, 12);
-            }
-            using (var pen = new Pen(Color.FromArgb(180, 20, 20, 20), 1f))
-            {
-                g.DrawEllipse(pen, 2, 2, 12, 12);
-            }
-            return Icon.FromHandle(bmp.GetHicon());
-        }
-
         private void UpdateTrayState(string? statusText)
         {
             if (_uiCtx == null || _tray == null) return;
@@ -361,24 +377,68 @@ namespace DiktoFlowTray
                 if (_isRecording)
                 {
                     _tray.Icon = _iconRed;
-                    _tray.Text = "DiktoFlow: Spelar in...";
+                    _tray.Text = "Diktera: Spelar in…";
                 }
                 else if (_isConnected)
                 {
                     _tray.Icon = _iconGreen;
-                    string tip = "DiktoFlow: Redo (" + _micName + ")";
+                    string tip = "Diktera: Redo (" + _micName + ")";
                     _tray.Text = tip.Length > 63 ? tip.Substring(0, 63) : tip;
                 }
                 else
                 {
                     _tray.Icon = _iconGray;
-                    _tray.Text = "DiktoFlow: Laddar svensk modell...";
+                    _tray.Text = "Diktera: Laddar den svenska modellen…";
                 }
+                _cellen?.Uppdatera(CellensData());
                 if (_statusItem != null && !string.IsNullOrEmpty(statusText))
                 {
                     _statusItem.Text = statusText;
                 }
             }, null);
+        }
+
+        private static string TangentNamn(TriggerMode m) => m switch
+        {
+            TriggerMode.Mouse5 => "Mus 5",
+            TriggerMode.Mouse4 => "Mus 4",
+            TriggerMode.RightCtrl => "Höger Ctrl",
+            _ => "F9",
+        };
+
+        private CellData CellensData()
+        {
+            var (lage, prick) = _isRecording ? ("Spelar in", Utseende.PrickSpelar)
+                : _isConnected ? ("Redo", Utseende.PrickRedo)
+                : ("Laddar", Utseende.PrickLaddar);
+            int ord = _config.OrdDatum == DateTime.Today.ToString("yyyy-MM-dd") ? _config.OrdIDag : 0;
+            string ordText = ord.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("sv-SE")) + " ord";
+            return new CellData(lage, prick, TangentNamn(_triggerMode), _micName, ordText);
+        }
+
+        private void RaknaOrd(string text)
+        {
+            int antal = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+            if (antal == 0) return;
+            string idag = DateTime.Today.ToString("yyyy-MM-dd");
+            if (_config.OrdDatum != idag) { _config.OrdDatum = idag; _config.OrdIDag = 0; }
+            _config.OrdIDag += antal;
+        }
+
+        private void VaxlaCellen()
+        {
+            if (_cellen == null) return;
+            if (_cellen.Visible) { _cellen.Stang(); return; }
+            // Ett klick på ikonen medan Cellen är öppen stänger den först (fokus försvinner); öppna inte igen direkt.
+            if ((DateTime.UtcNow - _cellen.StangdesSenast).TotalMilliseconds < 300) return;
+            _cellen.Uppdatera(CellensData());
+            _cellen.Oppna();
+        }
+
+        private void OppnaOrdlista()
+        {
+            EnsureDefaultReplacements();
+            Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_replacementsPath}\"") { UseShellExecute = true });
         }
 
         private List<(int Id, string Name)> ListMicrophones()
@@ -473,8 +533,8 @@ namespace DiktoFlowTray
             string exeDir = AppContext.BaseDirectory;
             string[] candidates =
             {
-                Path.Combine(exeDir, "server", "diktoflow-server.exe"),
-                Path.Combine(exeDir, "diktoflow-server.exe"),
+                Path.Combine(exeDir, "server", "diktera-server.exe"),
+                Path.Combine(exeDir, "diktera-server.exe"),
             };
             foreach (string path in candidates)
             {
@@ -483,18 +543,24 @@ namespace DiktoFlowTray
             return null;
         }
 
+        private int ServerPort()
+        {
+            try { return new Uri(_config.ServerUrl).Port; } catch { return 8765; }
+        }
+
         private void EnsureLocalServerStarted()
         {
-            if (IsPortListening(8765))
+            int port = ServerPort();
+            if (IsPortListening(port))
             {
-                Log("[SYS] Server lyssnar redan på port 8765.");
+                Log("[SYS] Server lyssnar redan på port " + port + ".");
                 return;
             }
 
             string? serverExe = FindServerExecutable();
             if (serverExe == null)
             {
-                Log("[SYS] Hittade ingen lokal diktoflow-server.exe – ansluter till extern server på " + _config.ServerUrl);
+                Log("[SYS] Hittade ingen lokal diktera-server.exe, ansluter till " + _config.ServerUrl);
                 return;
             }
 
@@ -503,7 +569,7 @@ namespace DiktoFlowTray
                 var psi = new ProcessStartInfo
                 {
                     FileName = serverExe,
-                    Arguments = $"--replacements \"{_replacementsPath}\"",
+                    Arguments = $"--port {port} --replacements \"{_replacementsPath}\"",
                     WorkingDirectory = Path.GetDirectoryName(serverExe) ?? AppContext.BaseDirectory,
                     UseShellExecute = false,
                     CreateNoWindow = true,
@@ -584,21 +650,23 @@ namespace DiktoFlowTray
                 kv.Value.Checked = (kv.Key == mode);
             }
             SaveConfig();
+            UpdateTrayState(null);
             Log("[CFG] Push-to-talk -> " + mode);
         }
 
         public void Run()
         {
-            Application.EnableVisualStyles();
             _uiCtx = new WindowsFormsSynchronizationContext();
             SynchronizationContext.SetSynchronizationContext(_uiCtx);
 
-            _iconGray = CreateDotIcon(Color.FromArgb(140, 140, 140));
-            _iconGreen = CreateDotIcon(Color.FromArgb(34, 197, 94));
-            _iconRed = CreateDotIcon(Color.FromArgb(239, 68, 68));
+            var ikonStorlek = SystemInformation.SmallIconSize.Width;
+            _iconGray = Utseende.Ikon("falt-laddar.ico", ikonStorlek);
+            _iconGreen = Utseende.Ikon("falt-klar.ico", ikonStorlek);
+            _iconRed = Utseende.Ikon("falt-spelar.ico", ikonStorlek);
 
             var menu = new ContextMenuStrip();
-            _statusItem = new ToolStripMenuItem("Laddar svensk modell...") { Enabled = false };
+            _menu = menu;
+            _statusItem = new ToolStripMenuItem("Laddar den svenska modellen…") { Enabled = false };
 
             _micMenu = new ToolStripMenuItem("Mikrofon");
             _micMenu.DropDownOpening += (_, _) => PopulateMicMenu();
@@ -611,10 +679,18 @@ namespace DiktoFlowTray
             AddTriggerMenuItem(triggerMenu, TriggerMode.F9, "Tangentbord: F9");
 
             var dictItem = new ToolStripMenuItem("Öppna ordlista (replacements.json)");
-            dictItem.Click += (_, _) =>
+            dictItem.Click += (_, _) => OppnaOrdlista();
+
+            var barItem = new ToolStripMenuItem("Visa baren medan du pratar")
             {
-                EnsureDefaultReplacements();
-                Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_replacementsPath}\"") { UseShellExecute = true });
+                CheckOnClick = true,
+                Checked = _config.VisaBaren
+            };
+            barItem.Click += (_, _) =>
+            {
+                _config.VisaBaren = barItem.Checked;
+                SaveConfig();
+                Log("[CFG] Baren -> " + (_config.VisaBaren ? "på" : "av"));
             };
 
             var autostartItem = new ToolStripMenuItem("Starta med Windows")
@@ -633,10 +709,10 @@ namespace DiktoFlowTray
                 Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_logPath}\"") { UseShellExecute = true });
             };
 
-            var aboutItem = new ToolStripMenuItem("DiktoFlow av SiffraLabs (GitHub)");
+            var aboutItem = new ToolStripMenuItem("Diktera av SiffraLabs (GitHub)");
             aboutItem.Click += (_, _) =>
             {
-                Process.Start(new ProcessStartInfo("https://github.com/siffralabs/diktoflow") { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo("https://github.com/SiffraLabs/diktera") { UseShellExecute = true });
             };
 
             var exitItem = new ToolStripMenuItem("Avsluta");
@@ -651,6 +727,7 @@ namespace DiktoFlowTray
             menu.Items.Add(triggerMenu);
             menu.Items.Add(_micMenu);
             menu.Items.Add(dictItem);
+            menu.Items.Add(barItem);
             menu.Items.Add(autostartItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(restartItem);
@@ -662,10 +739,18 @@ namespace DiktoFlowTray
             _tray = new NotifyIcon
             {
                 Icon = _iconGray,
-                Text = "DiktoFlow: Startar...",
+                Text = "Diktera: Startar…",
                 ContextMenuStrip = menu,
                 Visible = true
             };
+            _tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) VaxlaCellen(); };
+
+            _cellen = new Cellen(CellensData());
+            _cellen.OrdlistaKlickad += OppnaOrdlista;
+            _cellen.InstallningarKlickad += punkt => menu.Show(punkt);
+            _baren = new Baren();
+            _barTimer = new System.Windows.Forms.Timer { Interval = 50 };
+            _barTimer.Tick += (_, _) => RitaBaren();
 
             using (var curProcess = Process.GetCurrentProcess())
             using (var curModule = curProcess.MainModule)
@@ -678,13 +763,17 @@ namespace DiktoFlowTray
             if (_mouseHookId == IntPtr.Zero && _kbdHookId == IntPtr.Zero)
             {
                 Log("[FEL] Kunde inte installera globala hooks.");
-                MessageBox.Show("Kunde inte installera globala tangent-/mushooks.", "DiktoFlow", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("Kunde inte installera globala tangent-/mushooks.", "Diktera", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
             EnsureLocalServerStarted();
-            Log("[SYS] DiktoFlow startad. Trigger=" + _triggerMode + ", Mik=" + _micName);
+            Log("[SYS] Diktera startad. Trigger=" + _triggerMode + ", Mik=" + _micName + (_ljudfil != null ? ", ljudfil=" + _ljudfil : ""));
             Task.Run(() => WebSocketLoopAsync(_cts.Token));
+
+            // Första gången: visa Cellen en gång, så att man ser var Diktera bor. Annars syns bara ikonen vid klockan.
+            if (_forstaStart) SaveConfig();
+            if (_forstaStart || _visaCellen) _uiCtx.Post(_ => _cellen?.Oppna(), null);
 
             Application.Run();
         }
@@ -701,7 +790,8 @@ namespace DiktoFlowTray
         {
             if (_isRecording) return;
             _isRecording = true;
-            UpdateTrayState("Spelar in...");
+            UpdateTrayState("Spelar in…");
+            _uiCtx?.Post(_ => StartaBaren(), null);
             Task.Run(StartRecording);
         }
 
@@ -710,11 +800,61 @@ namespace DiktoFlowTray
             if (!_isRecording) return;
             _isRecording = false;
             UpdateTrayState("Redo");
+            _uiCtx?.Post(_ => StoppaBaren(), null);
             Task.Run(() =>
             {
                 Thread.Sleep(180);
                 StopRecording();
             });
+        }
+
+        private void StartaBaren()
+        {
+            if (!_config.VisaBaren || _baren == null || _barTimer == null) return;
+            Array.Clear(_nivaer, 0, _nivaer.Length);
+            while (_nyaNivaer.TryDequeue(out _)) { }
+            _inspelningStart = DateTime.UtcNow;
+            RitaBaren();
+            _barTimer.Start();
+        }
+
+        private void StoppaBaren()
+        {
+            _barTimer?.Stop();
+            _baren?.Hide();
+            SaveConfig(); // dagens ord
+        }
+
+        private void RitaBaren()
+        {
+            if (_baren == null) return;
+            while (_nyaNivaer.TryDequeue(out float n))
+            {
+                Array.Copy(_nivaer, 1, _nivaer, 0, _nivaer.Length - 1);
+                _nivaer[_nivaer.Length - 1] = n;
+            }
+            _baren.Visa(_nivaer, DateTime.UtcNow - _inspelningStart, TangentNamn(_triggerMode));
+        }
+
+        /// <summary>Ljudnivån i två halvor per bit (20 per sekund), 0 vid −50 dB och 1 vid −12 dB.</summary>
+        private void MatNiva(byte[] pcm)
+        {
+            int prov = pcm.Length / 2;
+            if (prov == 0) return;
+            int halv = Math.Max(1, prov / 2);
+            for (int start = 0; start < prov; start += halv)
+            {
+                int slut = Math.Min(prov, start + halv);
+                double summa = 0;
+                for (int i = start; i < slut; i++)
+                {
+                    double v = BitConverter.ToInt16(pcm, i * 2) / 32768.0;
+                    summa += v * v;
+                }
+                double rms = Math.Sqrt(summa / Math.Max(1, slut - start));
+                double db = 20 * Math.Log10(Math.Max(rms, 1e-6));
+                _nyaNivaer.Enqueue((float)Math.Clamp((db + 50) / 38, 0, 1));
+            }
         }
 
         private IntPtr MouseHookCallback(int nCode, IntPtr wParam, IntPtr lParam)
@@ -768,10 +908,54 @@ namespace DiktoFlowTray
         {
             _sendQueue.Enqueue(pcm);
             _sendSignal.Release();
+            MatNiva(pcm);
+        }
+
+        private void SpelaLjudfil(CancellationToken ct)
+        {
+            byte[] wav;
+            try { wav = File.ReadAllBytes(_ljudfil!); }
+            catch (Exception ex) { Log("[FEL] Ljudfilen: " + ex.Message); return; }
+            int pos = 12, data = -1, langd = 0;
+            while (pos + 8 <= wav.Length)
+            {
+                string id = Encoding.ASCII.GetString(wav, pos, 4);
+                int storlek = BitConverter.ToInt32(wav, pos + 4);
+                if (id == "data") { data = pos + 8; langd = Math.Min(storlek, wav.Length - data); break; }
+                pos += 8 + storlek + (storlek & 1);
+            }
+            if (data < 0) { Log("[FEL] Ljudfilen saknar data"); return; }
+            var klocka = Stopwatch.StartNew();
+            for (int bit = 0; !ct.IsCancellationRequested; bit++)
+            {
+                var chunk = new byte[CHUNK_BYTES];
+                int fran = bit * CHUNK_BYTES;
+                if (fran < langd) Array.Copy(wav, data + fran, chunk, 0, Math.Min(CHUNK_BYTES, langd - fran));
+                lock (_audioLock)
+                {
+                    if (ct.IsCancellationRequested) return;
+                    EnqueueAudio(chunk);
+                }
+                int vanta = (bit + 1) * CHUNK_MS - (int)klocka.ElapsedMilliseconds;
+                if (vanta > 0) { try { Task.Delay(vanta, ct).Wait(); } catch { return; } }
+            }
         }
 
         private void StartRecording()
         {
+            if (_ljudfil != null)
+            {
+                lock (_audioLock)
+                {
+                    if (_filCts != null) return;
+                    _filCts = new CancellationTokenSource();
+                    EnqueueControl("{\"type\":\"start\"}");
+                    var token = _filCts.Token;
+                    Task.Run(() => SpelaLjudfil(token));
+                    Log("[MIC] Spelar upp ljudfil...");
+                }
+                return;
+            }
             lock (_audioLock)
             {
                 if (_hWaveIn != IntPtr.Zero) return;
@@ -834,6 +1018,14 @@ namespace DiktoFlowTray
         {
             lock (_audioLock)
             {
+                if (_filCts != null)
+                {
+                    _filCts.Cancel();
+                    _filCts = null;
+                    EnqueueControl("{\"type\":\"stop\"}");
+                    Log("[MIC] Stopp.");
+                    return;
+                }
                 if (_hWaveIn == IntPtr.Zero) return;
                 IntPtr hwi = _hWaveIn;
                 _hWaveIn = IntPtr.Zero;
@@ -948,6 +1140,8 @@ namespace DiktoFlowTray
                         {
                             Log("[TXT] " + text);
                             TypeUnicode(text);
+                            RaknaOrd(text);
+                            UpdateTrayState(null);
                         }
                     }
                     else if (msgType == "ready")
@@ -1004,6 +1198,7 @@ namespace DiktoFlowTray
                 _tray.Dispose();
                 _tray = null;
             }
+            SaveConfig();
             StopOwnedServer();
         }
     }
@@ -1011,12 +1206,24 @@ namespace DiktoFlowTray
     internal static class Program
     {
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
-            using var mutex = new Mutex(true, "Global\\DiktoFlowTrayApp", out bool createdNew);
+            Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+
+            // Diktera.exe --bild <mapp>: ritar Cellen och Baren som bilder (för skärmbilder och prov) och avslutar.
+            if (args.Length >= 2 && args[0] == "--bild")
+            {
+                Bilder.Skriv(args[1]);
+                return;
+            }
+
+            using var mutex = new Mutex(true, "Global\\DikteraTrayApp", out bool createdNew);
             if (!createdNew) return;
 
-            using var app = new TrayDictationApp();
+            // Diktera.exe --visa: öppnar Cellen direkt när appen startat.
+            using var app = new TrayDictationApp(visaCellen: Array.IndexOf(args, "--visa") >= 0);
             app.Run();
         }
     }

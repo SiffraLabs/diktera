@@ -1,4 +1,4 @@
-"""Local WebSocket streaming transcription server for DiktoFlow."""
+"""Local WebSocket streaming transcription server for Diktera."""
 
 from __future__ import annotations
 
@@ -6,17 +6,42 @@ import argparse
 import asyncio
 import json
 import logging
+import os
+import sys
 import time
 
-import websockets
 
-from . import __version__
-from .pianissimo import (
+def _ensure_streams() -> None:
+    """Startar appen motorn utan konsol saknas stdout och stderr, och loggen och Hugging Face förloppsmätare får
+    motorn att hänga. Då skrivs allt till diktera-server.log bredvid inställningarna."""
+    if sys.stdout is not None and sys.stderr is not None:
+        return
+    os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+    from .paths import get_config_dir
+
+    try:
+        log_dir = get_config_dir()
+        log_dir.mkdir(parents=True, exist_ok=True)
+        stream = open(log_dir / "diktera-server.log", "w", encoding="utf-8", buffering=1)
+    except OSError:
+        stream = open(os.devnull, "w", encoding="utf-8")
+    if sys.stdout is None:
+        sys.stdout = stream
+    if sys.stderr is None:
+        sys.stderr = stream
+
+
+_ensure_streams()
+
+import websockets  # noqa: E402
+
+from . import __version__  # noqa: E402
+from .pianissimo import (  # noqa: E402
     DEFAULT_PIANISSIMO_MODEL,
     PianissimoStreamingTranscriber,
     load_pianissimo_model,
 )
-from .whisper_backend import (
+from .whisper_backend import (  # noqa: E402
     DEFAULT_WHISPER_MODEL,
     WhisperStreamingTranscriber,
     load_whisper_model,
@@ -27,7 +52,7 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(message)s",
     datefmt="%H:%M:%S",
 )
-log = logging.getLogger("diktoflow")
+log = logging.getLogger("diktera")
 
 
 def load_backend(args: argparse.Namespace):
@@ -203,16 +228,16 @@ async def run_server(args: argparse.Namespace) -> None:
         ping_interval=20,
         ping_timeout=20,
     ):
-        log.info("DiktoFlow %s lyssnar på ws://%s:%d (%s)", __version__, args.host, args.port, args.backend)
+        log.info("Diktera %s lyssnar på ws://%s:%d (%s)", __version__, args.host, args.port, args.backend)
         await asyncio.Future()
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        prog="diktoflow-server",
-        description="DiktoFlow – Lokal live-streamande diktering på svenska (Pianissimo-sv / KB-Whisper)",
+        prog="diktera-server",
+        description="Diktera – Lokal live-streamande diktering på svenska (Pianissimo-sv / KB-Whisper)",
     )
-    parser.add_argument("--version", action="version", version=f"DiktoFlow {__version__}")
+    parser.add_argument("--version", action="version", version=f"Diktera {__version__}")
     parser.add_argument(
         "--backend",
         default="pianissimo",
@@ -228,13 +253,13 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8765, help="Port (standard: 8765)")
     parser.add_argument("--chunk-ms", type=int, default=None, help="Intervall i ms (standard: 150 för pianissimo, 300 för whisper)")
     parser.add_argument("--prompt", default="", help="Valfri initial prompt för whisper-backend")
-    parser.add_argument("--replacements", default="", help="Sökväg till replacements.json (standard: %APPDATA%/DiktoFlow/replacements.json)")
+    parser.add_argument("--replacements", default="", help="Sökväg till replacements.json (standard: %APPDATA%/Diktera/replacements.json)")
     args = parser.parse_args()
 
     try:
         asyncio.run(run_server(args))
     except KeyboardInterrupt:
-        log.info("Avslutar DiktoFlow-server.")
+        log.info("Avslutar Diktera-server.")
 
 
 if __name__ == "__main__":

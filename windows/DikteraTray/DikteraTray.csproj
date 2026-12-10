@@ -5,15 +5,23 @@
     <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>disable</ImplicitUsings>
-    <AssemblyName>DiktoFlow</AssemblyName>
-    <Product>DiktoFlow</Product>
+    <AssemblyName>Diktera</AssemblyName>
+    <RootNamespace>DikteraTray</RootNamespace>
+    <Product>Diktera</Product>
     <Company>SiffraLabs</Company>
-    <Description>Lokal, blixtsnabb live-diktering på svenska för Windows (100 % offline).</Description>
-    <Version>0.1.0</Version>
+    <Description>Gratis, lokal diktering på svenska för Windows (100 % offline).</Description>
+    <Version>0.2.0</Version>
+    <ApplicationIcon>Resurser\diktera.ico</ApplicationIcon>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <PublishSingleFile>true</PublishSingleFile>
     <SelfContained>true</SelfContained>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Resurser\*.ttf;Resurser\*.ico" LogicalName="%(Filename)%(Extension)" />
+    <None Include="Resurser\OFL.txt" />
+  </ItemGroup>
 </Project>

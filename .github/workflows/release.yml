@@ -27,21 +27,21 @@ jobs:
       - name: Run tests before packaging
         run: pytest -v
 
-      - name: Build diktoflow-server.exe bundle (PyInstaller)
+      - name: Build diktera-server.exe bundle (PyInstaller)
         run: |
           pyinstaller --noconfirm --onedir --noconsole `
-            --name diktoflow-server `
+            --name diktera-server `
             --collect-all onnx_asr `
             --collect-all onnxruntime `
-            src/diktoflow/__main__.py
+            src/diktera/__main__.py
 
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "8.0.x"
 
-      - name: Publish DiktoFlow.exe (Windows Tray)
+      - name: Publish Diktera.exe (Windows Tray)
         run: |
-          dotnet publish windows/DiktoFlowTray/DiktoFlowTray.csproj `
+          dotnet publish windows/DikteraTray/DikteraTray.csproj `
             -c Release `
             -r win-x64 `
             --self-contained true `
@@ -51,10 +51,11 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist/portable/server | Out-Null
-          Copy-Item dist/tray/DiktoFlow.exe dist/portable/
-          Copy-Item -Recurse dist/diktoflow-server/* dist/portable/server/
+          Copy-Item dist/tray/Diktera.exe dist/portable/
+          Copy-Item -Recurse dist/diktera-server/* dist/portable/server/
           Copy-Item LICENSE dist/portable/
-          Compress-Archive -Path dist/portable/* -DestinationPath dist/DiktoFlow-Windows-x64-Portable.zip -Force
+          Copy-Item windows/DikteraTray/Resurser/OFL.txt dist/portable/OFL-BeVietnamPro.txt
+          Compress-Archive -Path dist/portable/* -DestinationPath dist/Diktera-Windows-x64-Portable.zip -Force
 
       - name: Build Inno Setup Installer (.exe)
         shell: pwsh
@@ -63,15 +64,15 @@ jobs:
           if (-not (Test-Path $iscc)) {
             choco install innosetup -y
           }
-          & $iscc windows/installer/DiktoFlow.iss
+          & $iscc windows/installer/Diktera.iss
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: diktoflow-windows-release
+          name: diktera-windows-release
           path: |
-            windows/installer/Output/DiktoFlow-Setup-*.exe
-            dist/DiktoFlow-Windows-x64-Portable.zip
+            windows/installer/Output/Diktera-Setup-*.exe
+            dist/Diktera-Windows-x64-Portable.zip
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -79,5 +80,5 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            windows/installer/Output/DiktoFlow-Setup-*.exe
-            dist/DiktoFlow-Windows-x64-Portable.zip
+            windows/installer/Output/Diktera-Setup-*.exe
+            dist/Diktera-Windows-x64-Portable.zip
