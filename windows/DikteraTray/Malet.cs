@@ -9,7 +9,9 @@ namespace DikteraTray
     /// Fönstret där markören senast stod i en vanlig app (SFLABS-P2-102). När man klickar på ikonen vid klockan blir
     /// Aktivitetsfältet och sedan menyn förgrund, så Windows egen förgrund pekar inte längre på appen man skrev i.
     /// Windows meddelar varje byte av förgrund (SetWinEventHook); Aktivitetsfältet, Start och Dikteras egna fönster
-    /// räknas inte. En diktering ur menyn skrivs in där: fönstret tas fram igen och markören står kvar där den stod.
+    /// räknas inte. Windows meddelar inte alla byten (i provet kom inget när man klickade i ett annat programs fönster),
+    /// så förgrunden läses också fyra gånger i sekunden. En diktering ur menyn skrivs in där: fönstret tas fram igen
+    /// och markören står kvar där den stod.
     /// </summary>
     internal sealed class Malet : IDisposable
     {
@@ -28,8 +30,13 @@ namespace DikteraTray
         private readonly WinEventDelegate _ombud; // hålls kvar, annars städar skräpsamlaren bort det Windows anropar
         private readonly IntPtr _hook;
         private readonly int _egenPid = Environment.ProcessId;
+        private readonly System.Windows.Forms.Timer _koll = new System.Windows.Forms.Timer { Interval = 250 };
+        private IntPtr _sett; // förgrunden senast den lästes
 
         public IntPtr Fonster { get; private set; }
+
+        /// <summary>Varje byte av förgrund: fönstret, dess klass och om det räknas (för loggen i provläget).</summary>
+        public event Action<IntPtr, string, bool>? Bytt;
 
         /// <summary>Skapas på UI-tråden (meddelandena kommer via dess meddelandeslinga).</summary>
         public Malet()
@@ -37,21 +44,27 @@ namespace DikteraTray
             _ombud = (_, _, hwnd, _, _, _, _) => Notera(hwnd);
             _hook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _ombud, 0, 0, WINEVENT_OUTOFCONTEXT);
             Notera(GetForegroundWindow());
+            _koll.Tick += (_, _) => Notera(GetForegroundWindow());
+            _koll.Start();
         }
 
         private void Notera(IntPtr hwnd)
         {
-            if (Raknas(hwnd)) Fonster = hwnd;
+            if (hwnd == _sett) return;
+            _sett = hwnd;
+            var klass = new StringBuilder(128);
+            if (hwnd != IntPtr.Zero) GetClassName(hwnd, klass, klass.Capacity);
+            bool raknas = Raknas(hwnd, klass.ToString());
+            if (raknas) Fonster = hwnd;
+            Bytt?.Invoke(hwnd, klass.ToString(), raknas);
         }
 
-        private bool Raknas(IntPtr hwnd)
+        private bool Raknas(IntPtr hwnd, string klass)
         {
             if (hwnd == IntPtr.Zero || !IsWindowVisible(hwnd)) return false;
             GetWindowThreadProcessId(hwnd, out uint pid);
             if (pid == (uint)_egenPid) return false;
-            var klass = new StringBuilder(128);
-            GetClassName(hwnd, klass, klass.Capacity);
-            return Array.IndexOf(Skal, klass.ToString()) < 0;
+            return Array.IndexOf(Skal, klass) < 0;
         }
 
         /// <summary>Tar fram appen igen. False om fönstret är stängt.</summary>
@@ -78,6 +91,7 @@ namespace DikteraTray
 
         public void Dispose()
         {
+            _koll.Dispose();
             if (_hook != IntPtr.Zero) UnhookWinEvent(_hook);
         }
 

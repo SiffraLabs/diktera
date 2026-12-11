@@ -713,6 +713,8 @@ namespace DikteraTray
 
             _cellen = new Cellen(CellensData());
             _malet = new Malet();
+            if (Environment.GetEnvironmentVariable("DIKTERA_PROV_MAPP") != null)
+                _malet.Bytt += (h, klass, raknas) => Log($"[PROV] Förgrund {h.ToInt64()} {klass}{(raknas ? "" : " (räknas inte)")}");
             _menyn = new Menyn(MenynsData());
             _menyn.Klickad += MenyVal;
             _cellen.OrdlistaKlickad += () => VisaFonster(Sida.Ordlista);
