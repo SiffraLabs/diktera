@@ -6,7 +6,9 @@ using Microsoft.Win32;
 namespace DikteraTray
 {
     /// <summary>Varför mikrofonen inte gick att öppna. Varje fel har ett eget besked i Baren (SFLABS-P2-101).</summary>
-    internal enum MikFel { Ingen, IngenMik, Sekretess, Upptagen, Saknas, Format, Annat }
+    /// Tystad: avstängd i Windows (mute, ofta mikrofontangenten). Tyst: inspelningen gav ingen text och nästan inget ljud,
+    /// som när en mute-knapp på headsetet är på, vilket Windows inte vet om (SFLABS-P1-109).
+    internal enum MikFel { Ingen, IngenMik, Sekretess, Upptagen, Saknas, Format, Annat, Tystad, Tyst }
 
     /// <summary>Beskedet i Baren: rubriken, den lilla texten efter och knappen som löser det.</summary>
     internal readonly record struct MikBesked(MikFel Fel, uint Kod)
@@ -18,6 +20,8 @@ namespace DikteraTray
             MikFel.Upptagen => "Mikrofonen är upptagen",
             MikFel.Saknas => "Mikrofonen hittas inte",
             MikFel.Format => "Mikrofonen tar inte emot ljudet",
+            MikFel.Tystad => "Mikrofonen är avstängd",
+            MikFel.Tyst => "Mikrofonen verkar avstängd",
             _ => "Mikrofonen gick inte att öppna",
         };
 
@@ -27,11 +31,13 @@ namespace DikteraTray
             MikFel.Sekretess => "",
             MikFel.Upptagen => "av en annan app",
             MikFel.Saknas => "",
+            MikFel.Tystad => "i Windows",
+            MikFel.Tyst => "hörde inget",
             _ => "fel " + Kod,
         };
 
-        /// <summary>Sekretess öppnar Windows inställning för mikrofonen; resten öppnar Dikteras mikrofonval.</summary>
-        public string Knapp => Fel == MikFel.Sekretess ? "Öppna" : "Välj";
+        /// <summary>Sekretess öppnar Windows inställning för mikrofonen, Tystad slår på den i Windows; resten öppnar Dikteras mikrofonval.</summary>
+        public string Knapp => Fel switch { MikFel.Sekretess => "Öppna", MikFel.Tystad => "Slå på", _ => "Välj" };
 
         /// <summary>En mening för inställningarnas mikrofonsida.</summary>
         public string Mening => Fel switch
@@ -41,6 +47,8 @@ namespace DikteraTray
             MikFel.Upptagen => "En annan app håller mikrofonen. Stäng den eller välj en annan.",
             MikFel.Saknas => "Mikrofonen hittas inte längre. Välj en annan.",
             MikFel.Format => $"Mikrofonen tar inte emot ljudet (fel {Kod}). Välj en annan.",
+            MikFel.Tystad => "Mikrofonen är avstängd i Windows. Slå på den med mikrofontangenten eller i Baren.",
+            MikFel.Tyst => "Diktera hörde inget från mikrofonen. Se om den har en egen mute-knapp som är på.",
             _ => $"Mikrofonen gick inte att öppna (fel {Kod}). Välj en annan.",
         };
     }
@@ -170,11 +178,15 @@ namespace DikteraTray
             return Nekad(Registry.LocalMachine, nyckel) || Nekad(Registry.CurrentUser, nyckel) || Nekad(Registry.CurrentUser, nyckel + @"\NonPackaged");
         }
 
-        /// <summary>Beskedet för ett fel från waveInOpen (kod 0: inget fel, men ingen mikrofon eller sekretess kollas ändå).</summary>
-        public static MikBesked Besked(uint kod)
+        /// <summary>
+        /// Beskedet för ett fel från waveInOpen (kod 0: inget fel, men ingen mikrofon, sekretess och, med enhet, Windows
+        /// mute-läge för den mikrofonen kollas ändå).
+        /// </summary>
+        public static MikBesked Besked(uint kod, int? enhet = null)
         {
             if (waveInGetNumDevs() == 0 && Environment.GetEnvironmentVariable("DIKTERA_PROV_MIKFEL") == null) return new MikBesked(MikFel.IngenMik, kod);
             if (AvstangdIWindows()) return new MikBesked(MikFel.Sekretess, kod);
+            if (kod == 0 && enhet.HasValue && Ljudvolym.Tystad(enhet.Value) == true) return new MikBesked(MikFel.Tystad, 0);
             return kod switch
             {
                 0 => new MikBesked(MikFel.Ingen, 0),

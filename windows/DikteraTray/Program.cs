@@ -196,6 +196,12 @@ namespace DikteraTray
         private Omsamplare? _omsamplare;   // laptopmikrofoner som inte tar 16 kHz mono direkt (Mikrofonen.cs)
         private MikBesked _mikBesked;      // senaste felet från mikrofonen, för Baren och mikrofonsidan
         private long _ljudBytes;           // ljud till motorn i den här inspelningen (16 kHz mono), för loggen
+        // Tystnadskollen (SFLABS-P1-109): den starkaste halva biten i inspelningen, i dBFS. Under TystDb har mikrofonen
+        // inte gett något som kan vara tal (motorn skriver inget under cirka −50 dBFS), så text som ändå kommer skrivs
+        // inte, och en inspelning på minst TystSek som inte gav någon text får beskedet att mikrofonen verkar avstängd.
+        private const double TystDb = -55, TystSek = 1.0;
+        private double _toppNu = -120;
+        private double _inspeladSek;
         private Knappen? _knappen;
 
         private volatile bool _isRecording;
@@ -727,7 +733,9 @@ namespace DikteraTray
                 if (lage == BarLage.IngenMik)
                 {
                     _baren.Byt(BarLage.Dold);
-                    if (_baren.Besked.Fel == MikFel.Sekretess) OppnaSekretess(); else VisaFonster(Sida.Mikrofon);
+                    if (_baren.Besked.Fel == MikFel.Sekretess) OppnaSekretess();
+                    else if (_baren.Besked.Fel == MikFel.Tystad) SlaPaMik();
+                    else VisaFonster(Sida.Mikrofon);
                 }
                 else if (lage == BarLage.Motorn) { RestartServer(); VisaLaddar(); }
             };
@@ -759,6 +767,8 @@ namespace DikteraTray
 
             EnsureLocalServerStarted();
             Log("[SYS] Diktera startad. Trigger=" + _triggerMode + ", Mik=" + _micName + (_ljudfil != null ? ", ljudfil=" + _ljudfil : ""));
+            Ljudvolym.Andrad += WindowsMuteAndrad;
+            BevakaMute();
             Task.Run(() => WebSocketLoopAsync(_cts.Token));
 
             // Första gången: välkomstfönstret (knappen, mikrofonen, modellen); sedan Cellen, så att man ser var
@@ -903,6 +913,56 @@ namespace DikteraTray
             }, null);
         }
 
+        /// <summary>Som VisaMikFel efter en inspelning: rör inte inspelningen, och ett nytt tryck går före.</summary>
+        private void VisaTyst(MikBesked besked, int nr)
+        {
+            _uiCtx?.Post(_ =>
+            {
+                if (_isRecording || nr != Volatile.Read(ref _inspelningNr) || _baren == null) return;
+                _mikBesked = besked;
+                Log($"[MIC] Besked: {besked.Rubrik}");
+                _baren.Besked = besked;
+                _baren.Byt(BarLage.IngenMik);
+                _fonster?.Uppdatera();
+            }, null);
+        }
+
+        /// <summary>Bevakar Windows mute-läge för den valda mikrofonen (Ljudvolym.cs), utanför fönstertråden.</summary>
+        private void BevakaMute()
+        {
+            int enhet = _micDeviceId;
+            Task.Run(() =>
+            {
+                string? id = Ljudvolym.Bevaka(enhet);
+                if (id != null) Log("[MIC] Bevakar Windows mute-läge: " + id + (Ljudvolym.Tystad(enhet) == true ? " (avstängd)" : ""));
+            });
+        }
+
+        /// <summary>Windows mute-läge ändrades (mikrofontangenten eller ljudinställningarna).</summary>
+        private void WindowsMuteAndrad(bool tystad)
+        {
+            Log("[MIC] Windows: mikrofonen " + (tystad ? "avstängd" : "påslagen"));
+            if (!tystad && _provOnskas && !_isRecording) Task.Run(() => _prov.Starta(_micDeviceId));
+            _uiCtx?.Post(_ =>
+            {
+                if (!tystad && _mikBesked.Fel is MikFel.Tystad or MikFel.Tyst)
+                {
+                    _mikBesked = default;
+                    // Beskedet går ner av sig själv när mikrofonen slagits på
+                    if (_baren != null && _baren.Lage == BarLage.IngenMik && _baren.Besked.Fel is MikFel.Tystad or MikFel.Tyst)
+                        _baren.Byt(BarLage.Dold);
+                }
+                _fonster?.Uppdatera();
+            }, null);
+        }
+
+        /// <summary>Knappen Slå på i Baren: slår på mikrofonen i Windows, som mikrofontangenten gör.</summary>
+        private void SlaPaMik()
+        {
+            int enhet = _micDeviceId;
+            Task.Run(() => Log(Ljudvolym.SattTystad(enhet, false) ? "[MIC] Slog på mikrofonen i Windows" : "[FEL] Kunde inte slå på mikrofonen i Windows"));
+        }
+
         private static void OppnaSekretess()
         {
             try { Process.Start(new ProcessStartInfo("ms-settings:privacy-microphone") { UseShellExecute = true }); } catch { }
@@ -917,6 +977,21 @@ namespace DikteraTray
             int ord = Volatile.Read(ref _sessionOrd);
             if (_baren.Lage != BarLage.Skriver && _baren.Lage != BarLage.Spelar) return;
             if (_isRecording) return;
+            if (ord == 0 && Volatile.Read(ref _inspeladSek) >= TystSek)
+            {
+                // Ingen text ur en hel inspelning: mikrofonen är tyst. Windows vet om den är avstängd där; en mute-knapp
+                // på headsetet vet Windows inte om (läget läses utanför fönstertråden)
+                double topp = Volatile.Read(ref _toppNu);
+                int enhet = _micDeviceId, nr = Volatile.Read(ref _inspelningNr);
+                Task.Run(() =>
+                {
+                    var b = Mikrofonen.Besked(0, enhet);
+                    if (b.Fel == MikFel.Ingen) b = new MikBesked(MikFel.Tyst, 0);
+                    Log($"[MIC] Ingen text, starkaste ljudet {topp:0} dBFS");
+                    VisaTyst(b, nr);
+                });
+                return;
+            }
             if (ord > 0 && _config.VisaBaren)
             {
                 _baren.Ord = ord;
@@ -1189,6 +1264,7 @@ namespace DikteraTray
             UpdateTrayState(null);
             Log("[CFG] Mikrofon -> " + _micName);
             _mikBesked = default;
+            BevakaMute();
             if (_provOnskas && !_isRecording) Task.Run(() => _prov.Starta(_micDeviceId));
         }
         public bool VisaBaren => _config.VisaBaren;
@@ -1259,6 +1335,7 @@ namespace DikteraTray
                 }
                 double rms = Math.Sqrt(summa / Math.Max(1, slut - start));
                 double db = 20 * Math.Log10(Math.Max(rms, 1e-6));
+                if (db > _toppNu) Volatile.Write(ref _toppNu, db);
                 _toppDb = Math.Max(Math.Max(db, _toppDb - 0.4), -40);
                 double lin = Math.Clamp((db - (_toppDb - 30)) / 30, 0, 1);
                 _baren?.NyNiva((float)(lin * lin));
@@ -1302,6 +1379,7 @@ namespace DikteraTray
                 {
                     if (ct.IsCancellationRequested) return;
                     EnqueueAudio(chunk);
+                    Interlocked.Add(ref _ljudBytes, chunk.Length);
                 }
                 int vanta = (bit + 1) * CHUNK_MS - (int)klocka.ElapsedMilliseconds;
                 if (vanta > 0) { try { Task.Delay(vanta, ct).Wait(); } catch { return; } }
@@ -1316,6 +1394,8 @@ namespace DikteraTray
                 {
                     if (_filCts != null) return;
                     _filCts = new CancellationTokenSource();
+                    Interlocked.Exchange(ref _ljudBytes, 0);
+                    Volatile.Write(ref _toppNu, -120);
                     EnqueueControl("{\"type\":\"start\"}");
                     var token = _filCts.Token;
                     Task.Run(() => SpelaLjudfil(token));
@@ -1325,10 +1405,12 @@ namespace DikteraTray
             }
             // Ingen mikrofon, eller Windows har stängt av den: Baren säger det och erbjuder det som löser det
             // (kontrollen görs här, inte på knappens tråd)
-            var fore = Mikrofonen.Besked(0);
+            var fore = Mikrofonen.Besked(0, _micDeviceId);
+            if (Ljudvolym.Bevaka(_micDeviceId) is string bid) Log("[MIC] Bevakar Windows mute-läge: " + bid);
             if (fore.Fel != MikFel.Ingen)
             {
-                Log("[KNAPP] Nedtryckt, men " + (fore.Fel == MikFel.IngenMik ? "ingen mikrofon finns" : "Windows stänger av mikrofonen (Sekretess)"));
+                Log("[KNAPP] Nedtryckt, men " + (fore.Fel == MikFel.IngenMik ? "ingen mikrofon finns"
+                    : fore.Fel == MikFel.Tystad ? "mikrofonen är avstängd i Windows (mute)" : "Windows stänger av mikrofonen (Sekretess)"));
                 VisaMikFel(fore);
                 return;
             }
@@ -1345,6 +1427,8 @@ namespace DikteraTray
                 _omsamplare = oppnad.Direkt ? null : new Omsamplare(oppnad.Hz, oppnad.Kanaler);
                 _mikBesked = default;
                 Interlocked.Exchange(ref _ljudBytes, 0);
+                // Ny inspelning (inte ett nytt tryck inom 180 ms, som fortsätter den förra): tystnadskollen börjar om
+                Volatile.Write(ref _toppNu, -120);
                 int bitBytes = oppnad.Bytes(CHUNK_MS);
 
                 EnqueueControl("{\"type\":\"start\"}");
@@ -1393,6 +1477,7 @@ namespace DikteraTray
                 {
                     _filCts.Cancel();
                     _filCts = null;
+                    Volatile.Write(ref _inspeladSek, Interlocked.Read(ref _ljudBytes) / 32000.0);
                     EnqueueControl("{\"type\":\"stop\"}");
                     Log("[MIC] Stopp.");
                     return;
@@ -1425,6 +1510,7 @@ namespace DikteraTray
                 _omsamplare = null;
                 EnqueueControl("{\"type\":\"stop\"}");
                 long b = Interlocked.Read(ref _ljudBytes);
+                Volatile.Write(ref _inspeladSek, b / 32000.0);
                 Log($"[MIC] Stopp. {b / 32000.0:0.0} s ljud i 16 kHz mono till motorn.");
             }
             if (_provOnskas && !_isRecording) _prov.Starta(_micDeviceId);
@@ -1513,7 +1599,10 @@ namespace DikteraTray
                     if (msgType == "commit" && doc.RootElement.TryGetProperty("text", out var textProp))
                     {
                         string? text = textProp.GetString();
-                        if (!string.IsNullOrEmpty(text))
+                        double topp = Volatile.Read(ref _toppNu);
+                        if (!string.IsNullOrEmpty(text) && topp < TystDb)
+                            Log($"[TXT] Struken, mikrofonen gav nästan inget ljud ({topp:0} dBFS): {text}");
+                        else if (!string.IsNullOrEmpty(text))
                         {
                             Log("[TXT] " + text);
                             _utmatning.Lagg(text);

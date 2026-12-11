@@ -43,7 +43,7 @@ namespace DikteraTray
             {
                 if (_gar && enhet == Enhet) return;
                 StoppaInne();
-                var fore = Mikrofonen.Besked(0);
+                var fore = Mikrofonen.Besked(0, enhet);
                 if (fore.Fel != MikFel.Ingen) { Besked = fore; return; }
                 var oppnad = Mikrofonen.Oppna(enhet, _proc, m => Logg?.Invoke("[PROV] " + m), out uint kod);
                 if (oppnad == null) { _h = IntPtr.Zero; Besked = Mikrofonen.Besked(kod); return; }
