@@ -1146,14 +1146,16 @@ namespace DikteraTray
                         senast = p;
                         _uiCtx?.Post(_ => { _uppdaterar = p; _notis?.Framsteg(p); _fonster?.Uppdatera(); }, null);
                     }, m => Log(m), _cts.Token);
-                    Log("[UPP] Startar installationen och avslutar");
+                    // Rutan säger "Installerar, Diktera startar om" medan Windows startar installationsfilen (den läses
+                    // igenom först och kan ta några sekunder), sedan tonas den ut och Diktera stänger sig. Installationen
+                    // väntar på att Diktera stängt sig (Diktera.iss). Går starten inte kastas felet till catch nedan.
+                    _uiCtx?.Post(_ => { _uppdaterar = 1; _notis?.Framsteg(1); _fonster?.Uppdatera(); }, null);
+                    var klocka = Stopwatch.StartNew();
+                    Uppdatering.Installera(fil);
+                    Log($"[UPP] Installationen startade efter {klocka.ElapsedMilliseconds} ms, Diktera stänger sig");
+                    if (klocka.ElapsedMilliseconds < 900) await Task.Delay(900 - (int)klocka.ElapsedMilliseconds);
                     _uiCtx?.Post(_ =>
                     {
-                        _uppdaterar = 1;
-                        _notis?.Framsteg(1);
-                        try { Uppdatering.Installera(fil); }
-                        catch (Exception ex) { Log("[UPP] Installationen startade inte: " + ex.Message); _uppdaterar = null; _notis?.Stang(); OppnaSidan(); return; }
-                        // Installationen väntar på att Diktera stängt sig (Diktera.iss); kortet tonas ut först
                         _notis?.Stang();
                         var t = new System.Windows.Forms.Timer { Interval = 450 };
                         t.Tick += (_, _) => { t.Stop(); t.Dispose(); Avsluta(); };
