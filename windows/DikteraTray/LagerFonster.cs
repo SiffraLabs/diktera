@@ -71,7 +71,10 @@ namespace DikteraTray
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None;
-            TopMost = true;
+            // Överst ligger alla genom WS_EX_TOPMOST nedan. Egenskapen TopMost flyttar fönstret med SetWindowPos utan
+            // SWP_NOACTIVATE, och då tog Baren och rutan om ny version förgrunden en tiondels sekund när de visades
+            // (SFLABS-P2-108); den sätts bara på fönster som får ta fokus.
+            if (!AldrigFokus) TopMost = true;
         }
 
         protected override CreateParams CreateParams
