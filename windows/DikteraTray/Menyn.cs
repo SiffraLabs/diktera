@@ -9,14 +9,16 @@ namespace DikteraTray
 {
     /// <summary>Det menyn visar.</summary>
     internal sealed record MenyData(string Lage, Color Prick, string Tangent, List<(int Id, string Namn)> Mikrofoner, int MikId,
-        string? NyVersion);
+        string? NyVersion, List<Diktering>? Senaste = null);
 
     /// <summary>
     /// Menyn vid högerklick på ikonen vid klockan, i appens stil i stället för Windows grå meny (SFLABS-P2-101).
     /// Förebilderna (utkast/verktyg-diktera/meny/forebilder.md i siffralabs): läget överst som Superwhisper, raderna och
     /// gruppernas streck som Windows 11, bocken till vänster om det valda som Linear. Ett vitt kort med 12 px rundning,
     /// rader på 34 px, korallton under musen. Mikrofonerna står direkt i menyn med bock vid den valda, så att ett klick
-    /// byter (skiss B, Samis val 2026-12-11). Öppnas vid musen ovanför Aktivitetsfältet, glider upp 6 px och tonas in
+    /// byter (skiss B, Samis val 2026-12-11). Under läget står de senaste dikteringarna, nyaste först med tiden dämpad
+    /// till höger som i Windows Urklippshistorik (Win+V); ett klick skriver in den igen där markören står (SFLABS-P2-102).
+    /// Gruppen syns först när något dikterats. Öppnas vid musen ovanför Aktivitetsfältet, glider upp 6 px och tonas in
     /// på 0,2 s; stängs när man klickar utanför, väljer något eller trycker Esc.
     /// </summary>
     internal sealed class Menyn : LagerFonster
@@ -33,6 +35,7 @@ namespace DikteraTray
         private readonly Takt _takt;
         private string? _over;
         private Point _vid;
+        private Point _horn; // fönstrets övre vänstra hörn på skärmen
         private Screen? _skarm;
         private float _skala = 1f;
         private readonly List<(RectangleF R, string Id)> _mal = new List<(RectangleF, string)>();
@@ -118,6 +121,7 @@ namespace DikteraTray
             int hoger = Math.Min(_vid.X + (int)Math.Round(12 * _skala), yta.Right - (int)Math.Round(8 * _skala));
             int x = hoger - (int)Math.Round((Marg + B) * _skala);
             int y = yta.Bottom - (int)Math.Round((8 + Hojd() + Marg) * _skala);
+            _horn = new Point(x, y);
             Visa(bild, new Point(x, y), (byte)Math.Round(255 * Math.Clamp(_in.Nu, 0, 1)));
         }
 
@@ -126,7 +130,7 @@ namespace DikteraTray
         private enum Typ { Huvud, Rad, Delare, Etikett }
 
         private sealed record Del(Typ Typ, float Y, float H, string Id = "", string Text = "", string? Ikon = null,
-            bool Vald = false, bool Tonad = false);
+            bool Vald = false, bool Tonad = false, string? Hoger = null);
 
         private List<(int Id, string Namn)> Mikar()
         {
@@ -139,13 +143,22 @@ namespace DikteraTray
         {
             var d = new List<Del>();
             float y = Pad;
-            void Lagg(Typ t, float h, string id = "", string text = "", string? ikon = null, bool vald = false, bool tonad = false)
+            void Lagg(Typ t, float h, string id = "", string text = "", string? ikon = null, bool vald = false, bool tonad = false,
+                string? hoger = null)
             {
-                d.Add(new Del(t, y, h, id, text, ikon, vald, tonad));
+                d.Add(new Del(t, y, h, id, text, ikon, vald, tonad, hoger));
                 y += h;
             }
             Lagg(Typ.Huvud, 42);
             Lagg(Typ.Delare, 13);
+            var senaste = _d.Senaste;
+            if (senaste != null && senaste.Count > 0)
+            {
+                Lagg(Typ.Etikett, 26, text: "Senaste");
+                for (int i = 0; i < senaste.Count && i < Senaste.Antal; i++)
+                    Lagg(Typ.Rad, RadH, "sen:" + i, senaste[i].Rad, hoger: senaste[i].Nar.ToString("HH.mm"));
+                Lagg(Typ.Delare, 13);
+            }
             Lagg(Typ.Etikett, 26, text: "Mikrofon");
             foreach (var (id, namn) in Mikar()) Lagg(Typ.Rad, RadH, "mik:" + id, namn, vald: id == _d.MikId);
             Lagg(Typ.Delare, 13);
@@ -243,8 +256,23 @@ namespace DikteraTray
             float tx = r.X + 36;
             if (del.Ikon != null) Utseende.Ikon(g, del.Ikon, r.X + 10, r.Y + 9, 16, Utseende.Marin80, 2.3f);
             else if (del.Vald) Utseende.Ikon(g, "bock", r.X + 10, r.Y + 9, 16, Utseende.Marin, 2.8f);
-            string text = del.Ikon == null ? Utseende.Kapa(g, del.Text, del.Vald ? fh : f, r.Right - 12 - tx) : del.Text;
+            float textSlut = r.Right - 12;
+            if (del.Hoger != null)
+            {
+                using var fs = Utseende.Typsnitt(400, 12.5f);
+                Utseende.Text(g, del.Hoger, fs, Utseende.Dampad, r.Right - 10, r.Y + 22, hoger: true);
+                textSlut -= Utseende.Bredd(g, del.Hoger, fs) + 10;
+            }
+            string text = del.Ikon == null ? Utseende.Kapa(g, del.Text, del.Vald ? fh : f, textSlut - tx) : del.Text;
             Utseende.Text(g, text, del.Vald ? fh : f, Utseende.Marin, tx, r.Y + 22);
+        }
+
+        /// <summary>Radens ruta på skärmen (för provläget), eller null om raden inte finns.</summary>
+        public Rectangle? Ruta(string id)
+        {
+            foreach (var (r, m) in _mal)
+                if (m == id) return new Rectangle(_horn.X + (int)r.X, _horn.Y + (int)r.Y, (int)r.Width, (int)r.Height);
+            return null;
         }
 
         /// <summary>För bilderna (Diktera.exe --bild): menyn, med musen över en rad om over anges.</summary>

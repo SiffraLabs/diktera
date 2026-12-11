@@ -14,11 +14,13 @@ import onnx_asr
 from .paths import get_cache_dir
 from .text_utils import (
     SAMPLE_RATE,
+    Punkter,
     ReplacementDictionary,
     WordToken,
     is_hallucination,
     near_same_word,
     strip_committed_overlap,
+    tyst_paus,
 )
 
 DEFAULT_PIANISSIMO_MODEL = "KlangAI/pianissimo-sv-onnx"
@@ -86,34 +88,40 @@ def load_pianissimo_model(
 
 
 def _tokens_to_words(tokens: list[str], timestamps: list[float], offset: float) -> list[WordToken]:
-    raw_words: list[tuple[float, float, str]] = []
+    # (start, sista tokens tid, sista bokstavens tid, text): punkten är en egen token som hamnar i tystnaden efter
+    # ordet, så ljudet i ordet slutar vid sista token med en bokstav eller siffra
+    raw_words: list[tuple[float, float, float, str]] = []
     cur_text = ""
     cur_start = 0.0
     cur_last_ts = 0.0
+    cur_tal_ts = 0.0
     for tok, ts in zip(tokens, timestamps):
         if not tok:
             continue
         t_abs = offset + float(ts)
         if not cur_text or tok[0].isspace():
             if cur_text:
-                raw_words.append((cur_start, cur_last_ts, cur_text))
+                raw_words.append((cur_start, cur_last_ts, cur_tal_ts, cur_text))
             cur_text = tok
             cur_start = t_abs
             cur_last_ts = t_abs
+            cur_tal_ts = t_abs
         else:
             cur_text += tok
             cur_last_ts = t_abs
+            if any(c.isalnum() for c in tok):
+                cur_tal_ts = t_abs
     if cur_text:
-        raw_words.append((cur_start, cur_last_ts, cur_text))
+        raw_words.append((cur_start, cur_last_ts, cur_tal_ts, cur_text))
 
     words: list[WordToken] = []
-    for i, (start, last_ts, text) in enumerate(raw_words):
+    for i, (start, last_ts, tal_ts, text) in enumerate(raw_words):
         if i + 1 < len(raw_words):
             next_start = raw_words[i + 1][0]
             end = max(last_ts + 0.08, min(next_start, last_ts + 0.25))
         else:
             end = last_ts + 0.14
-        words.append(WordToken(start=start, end=end, word=text))
+        words.append(WordToken(start=start, end=end, word=text, talslut=tal_ts + 0.08))
     return words
 
 
@@ -137,6 +145,7 @@ class PianissimoStreamingTranscriber:
         self.max_buffer_seconds = max_buffer_seconds
         self.rms_threshold = rms_threshold
         self.dictionary = ReplacementDictionary(replacements_path)
+        self.punkter = Punkter()
         self._lock = threading.Lock()
         self.reset()
 
@@ -150,6 +159,8 @@ class PianissimoStreamingTranscriber:
             self.committed_norms: list[str] = []
             self.has_emitted_any: bool = False
             self.samples_since_last_infer: int = 0
+            self.forra_ord: WordToken | None = None
+            self.punkter.reset()
 
     def feed_pcm16(self, pcm_bytes: bytes) -> None:
         if not pcm_bytes:
@@ -188,11 +199,29 @@ class PianissimoStreamingTranscriber:
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
         return words, elapsed_ms
 
+    def _paus_fore(self, ord_: WordToken) -> float | None:
+        """Tystnaden mellan förra skrivna ordet och det här, mätt i ljudet (tidsstämplarna om ljudet är borta)."""
+        forra = self.forra_ord
+        if forra is None:
+            return None
+        fran = forra.talslut if forra.talslut is not None else forra.end
+        # Ordets tidsstämpel ligger strax före ljudet; tystnaden räknas fram till 0,24 s efter den
+        paus = tyst_paus(self.audio_buffer, self.buffer_time_offset, fran, ord_.start + 0.24)
+        return paus if paus is not None else max(0.0, ord_.start - fran)
+
+    def _med_punkter(self, tokens: list[WordToken]) -> str:
+        """Orden med punkt bara vid längre pauser (Punkter i text_utils)."""
+        delar = []
+        for t in tokens:
+            delar.append(self.punkter.ord(t.word, self._paus_fore(t) if self.punkter.vantar else None))
+            self.forra_ord = t
+        return "".join(delar)
+
     def _format_emission(self, tokens: list[WordToken]) -> str:
         raw = "".join(t.word for t in tokens)
         if is_hallucination(raw):
             return ""
-        raw = self.dictionary.apply(raw)
+        raw = self.dictionary.apply(self._med_punkter(tokens))
         if not self.has_emitted_any:
             raw = raw.lstrip()
         else:
@@ -279,8 +308,9 @@ class PianissimoStreamingTranscriber:
             committed_norms_snap = list(self.committed_norms)
 
         if len(audio_snap) < int(0.15 * SAMPLE_RATE):
+            sista = self.punkter.slut()
             self.reset()
-            return "", 0.0
+            return (sista + " " if sista else ""), 0.0
 
         final_words, infer_ms = self._recognize_snapshot(
             audio_snap, offset_snap, last_committed_snap, committed_norms_snap
@@ -289,7 +319,8 @@ class PianissimoStreamingTranscriber:
             emitted = ""
             if final_words:
                 emitted = self._format_emission(final_words)
-                if emitted and not emitted.endswith(" "):
-                    emitted += " "
+            emitted += self.punkter.slut()
+            if emitted and not emitted.endswith(" "):
+                emitted += " "
         self.reset()
         return emitted, infer_ms

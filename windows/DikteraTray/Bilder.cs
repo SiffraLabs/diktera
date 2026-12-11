@@ -52,6 +52,18 @@ namespace DikteraTray
                 foreach (string? over in new[] { null, "mik:1" })
                     using (var b = meny.Skiss(s, over))
                         b.Save(Path.Combine(mapp, $"meny{(over == null ? "" : "-hover")}-{pct}.png"), ImageFormat.Png);
+                // De senaste dikteringarna i menyn (SFLABS-P2-102)
+                var idag = DateTime.Today;
+                var senaste = new List<Diktering>
+                {
+                    new Diktering("Hej Anna, jag skickar underlaget till mötet på torsdag så att ni hinner titta på det innan. ", idag.AddHours(14).AddMinutes(32)),
+                    new Diktering("Kan vi flytta avstämningen till nästa vecka? ", idag.AddHours(14).AddMinutes(18)),
+                    new Diktering("Tack för i dag, det var ett bra möte och jag återkommer med offerten i morgon. ", idag.AddHours(11).AddMinutes(5)),
+                };
+                var menyS = new Menyn(new MenyData("Redo", Utseende.PrickRedo, "F9", mikar, 0, null, senaste));
+                foreach (string? over in new[] { null, "sen:0" })
+                    using (var b = menyS.Skiss(s, over))
+                        b.Save(Path.Combine(mapp, $"meny-senaste{(over == null ? "" : "-hover")}-{pct}.png"), ImageFormat.Png);
                 using (var cell = Cellen.RitaMedSkugga(new CellData("Redo", Utseende.PrickRedo, "F9", "Jabra Evolve2 65", "1 284 ord"), s, out _, out _))
                     cell.Save(Path.Combine(mapp, $"cellen-{pct}.png"), ImageFormat.Png);
                 var notis = new Notis();
