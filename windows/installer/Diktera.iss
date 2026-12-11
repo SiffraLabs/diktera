@@ -1,6 +1,6 @@
 ; Inno Setup-skript för Diktera (SiffraLabs). Diktera hette DiktoFlow till och med 0.1.0.
 #define MyAppName "Diktera"
-#define MyAppVersion "0.5.0"
+#define MyAppVersion "0.6.0"
 #define MyAppPublisher "SiffraLabs"
 #define MyAppURL "https://github.com/SiffraLabs/diktera"
 #define MyAppExeName "Diktera.exe"
@@ -60,8 +60,9 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "Starta {#MyAppName} nu"; Flags: nowait postinstall skipifsilent
-; Uppdateringen inifrån Diktera kör installationen tyst med /starta=1: Diktera startas igen när filerna är bytta
-Filename: "{app}\{#MyAppExeName}"; Flags: nowait; Check: StartaEfterUppdatering
+; Uppdateringen inifrån Diktera kör installationen tyst med /starta=1: Diktera startas igen när filerna är bytta och
+; säger själv att den nya versionen är installerad (--uppdaterad)
+Filename: "{app}\{#MyAppExeName}"; Parameters: "--uppdaterad"; Flags: nowait; Check: StartaEfterUppdatering
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM Diktera.exe /T"; Flags: runhidden; RunOnceId: "StoppaDiktera"
@@ -72,15 +73,53 @@ begin
   Result := ExpandConstant('{param:starta|0}') = '1';
 end;
 
-// En körande DiktoFlow eller Diktera stängs innan filerna byts, annars är de låsta.
+// Diktera stängs innan filerna byts, annars är de låsta (SFLABS-P2-108). Uppdateringen inifrån Diktera stänger Diktera
+// själv; här väntas på att den släppt sin mutex (högst 20 s). Det som ändå är kvar i programmappen, och en gammal
+// DiktoFlow, stängs genom WMI i stället för med taskkill, så att inget konsolfönster blinkar fram.
+procedure Stang(Namn: String; BaraIMapp: Boolean);
+var
+  Wmi, Lista, P: Variant;
+  I, Pid: Integer;
+  Mapp, Sokvag: String;
+begin
+  Mapp := Lowercase(AddBackslash(ExpandConstant('{app}')));
+  try
+    Wmi := CreateOleObject('WbemScripting.SWbemLocator');
+    Wmi := Wmi.ConnectServer('.', 'root\CIMV2');
+    Lista := Wmi.ExecQuery('SELECT ProcessId, ExecutablePath FROM Win32_Process WHERE Name = ''' + Namn + '''');
+    for I := 0 to Lista.Count - 1 do
+    begin
+      P := Lista.ItemIndex(I);
+      Sokvag := '';
+      if not VarIsNull(P.ExecutablePath) then Sokvag := P.ExecutablePath;
+      Sokvag := Lowercase(Sokvag);
+      Pid := P.ProcessId;
+      if (not BaraIMapp) or (Pos(Mapp, Sokvag) = 1) then
+      begin
+        Log('Stänger ' + Namn + ' (' + IntToStr(Pid) + ')');
+        P.Terminate();
+      end;
+    end;
+  except
+    Log('WMI: ' + GetExceptionMessage);
+  end;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Kod: Integer;
+  I: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM DiktoFlow.exe', '', SW_HIDE, ewWaitUntilTerminated, Kod);
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM Diktera.exe', '', SW_HIDE, ewWaitUntilTerminated, Kod);
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM diktoflow-server.exe', '', SW_HIDE, ewWaitUntilTerminated, Kod);
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM diktera-server.exe', '', SW_HIDE, ewWaitUntilTerminated, Kod);
-  Sleep(500);
+  I := 0;
+  while CheckForMutexes('Global\DikteraTrayApp') and (I < 100) do
+  begin
+    Sleep(200);
+    I := I + 1;
+  end;
+  Log('Väntade ' + IntToStr(I * 200) + ' ms på att Diktera stängde sig');
+  Stang('Diktera.exe', True);
+  Stang('diktera-server.exe', True);
+  Stang('DiktoFlow.exe', False);
+  Stang('diktoflow-server.exe', False);
+  Sleep(300);
   Result := '';
 end;

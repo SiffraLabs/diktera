@@ -32,6 +32,7 @@ namespace DikteraTray
         public string ServerUrl { get; set; } = "ws://127.0.0.1:8765";
         public bool VisaBaren { get; set; } = true;
         public string SenareVersion { get; set; } = "";
+        public DateTime SenareTid { get; set; }
         public string OrdDatum { get; set; } = "";
         public int OrdIDag { get; set; }
     }
@@ -732,7 +733,7 @@ namespace DikteraTray
             };
             _notis = new Notis();
             _notis.Hamta += Uppdatera;
-            _notis.Senare += () => { _config.SenareVersion = _nyVersion ?? ""; SaveConfig(); };
+            _notis.Senare += () => { _config.SenareVersion = _nyVersion ?? ""; _config.SenareTid = DateTime.UtcNow; SaveConfig(); };
             _barTimer = new System.Windows.Forms.Timer { Interval = 200 };
             _barTimer.Tick += (_, _) =>
             {
@@ -772,7 +773,19 @@ namespace DikteraTray
                 if (ii + 1 < _args.Length) Enum.TryParse(_args[ii + 1], true, out sida);
                 _uiCtx.Post(_ => VisaFonster(sida), null);
             }
-            if (Environment.GetEnvironmentVariable("DIKTERA_PROV_MAPP") != null) ProvMenyn();
+            if (Environment.GetEnvironmentVariable("DIKTERA_PROV_MAPP") != null) { ProvMenyn(); ProvUppdateringen(); }
+            // Startad av installationen efter ett klick på Uppdatera: samma kort säger att den nya versionen är klar
+            if (Array.IndexOf(_args, "--uppdaterad") >= 0)
+            {
+                Log("[UPP] Uppdaterad till " + Version);
+                _uiCtx.Post(_ => _notis?.VisaKlar(Version), null);
+            }
+            SystemEvents.PowerModeChanged += (_, e) =>
+            {
+                if (e.Mode != PowerModes.Resume) return;
+                Log("[SYS] Datorn vaknade");
+                KollaSnart("datorn vaknade");
+            };
             if (Array.IndexOf(_args, "--ny-version") >= 0) _uiCtx.Post(_ => { _nyVersion = "0.3.1"; _notis?.Visa("0.3.1"); }, null);
             // Diktera.exe --meny: öppnar menyn vid klockan när motorn svarat (högst 40 s), för prov och skärmbilder
             if (Array.IndexOf(_args, "--meny") >= 0)
@@ -1012,33 +1025,96 @@ namespace DikteraTray
             _valkommen.Visa();
         }
 
-        // --- Ny version (GitHubs senaste release, en gång per version) ---
+        // --- Ny version (GitHubs senaste release) ---
 
+        /// <summary>Hur ofta Diktera ser efter en ny version medan den kör (SFLABS-P2-108): fyra timmar, sex gånger om dygnet.</summary>
+        private static TimeSpan KollaVar => TimeSpan.FromSeconds(
+            int.TryParse(Environment.GetEnvironmentVariable("DIKTERA_KOLLA_SEK"), out int sek) && sek > 0 ? sek : 4 * 3600);
+        /// <summary>Efter Senare frågar rutan om samma version igen tidigast nästa dag.</summary>
+        private static readonly TimeSpan FragaIgenEfter = TimeSpan.FromHours(20);
+        private readonly SemaphoreSlim _kollaNu = new SemaphoreSlim(0, 1);
+        private string _kollaOrsak = "";
+        private DateTime _senastKollad = DateTime.MinValue;
+
+        /// <summary>Ser efter en ny version strax (när datorn vaknat, efter 30 s så att nätet hunnit tillbaka).</summary>
+        private void KollaSnart(string orsak)
+        {
+            _kollaOrsak = orsak;
+            try { _kollaNu.Release(); } catch (SemaphoreFullException) { }
+        }
+
+        /// <summary>
+        /// Ser efter en ny version 20 s efter start, sedan var fjärde timme och när datorn vaknat. Tiden räknas på
+        /// klockan, så att en dator som sovit ser efter direkt när den vaknar. Finns en ny version säger rutan vid klockan
+        /// till; ingenting hämtas eller installeras förrän man klickar på Uppdatera.
+        /// </summary>
         private async Task KollaVersion()
         {
             try { await Task.Delay(TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("DIKTERA_UPPDATERING_URL") != null ? 3 : 20), _cts.Token); } catch { return; }
+            string orsak = "start";
             while (!_cts.IsCancellationRequested)
             {
-                try
+                _senastKollad = DateTime.UtcNow;
+                await KollaEnGang(orsak);
+                while (true)
                 {
-                    var r = await Uppdatering.Hamta(Version, _cts.Token);
-                    if (r != null && System.Version.TryParse(Version, out var nu) && r.Version > nu)
-                    {
-                        string nyText = r.Version.ToString(3);
-                        _uiCtx?.Post(_ =>
-                        {
-                            _nyVersion = nyText;
-                            _release = r;
-                            if (r.Sida.Length > 0) _nyVersionSida = r.Sida;
-                            _fonster?.Uppdatera();
-                            if (_config.SenareVersion != nyText && _uppdaterar == null) _notis?.Visa(nyText);
-                        }, null);
-                        Log("[SYS] Ny version finns: " + nyText + (r.FilUrl != null ? ", installationsfil " + r.FilUrl : ", utan installationsfil"));
-                    }
+                    var kvar = KollaVar - (DateTime.UtcNow - _senastKollad);
+                    if (kvar <= TimeSpan.Zero) { orsak = "var " + Tid(KollaVar); break; }
+                    bool signal;
+                    try { signal = await _kollaNu.WaitAsync(kvar < TimeSpan.FromMinutes(5) ? kvar : TimeSpan.FromMinutes(5), _cts.Token); }
+                    catch { return; }
+                    if (!signal) continue;
+                    orsak = _kollaOrsak;
+                    try { await Task.Delay(TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("DIKTERA_UPPDATERING_URL") != null ? 2 : 30), _cts.Token); } catch { return; }
+                    break;
                 }
-                catch (Exception ex) { Log("[SYS] Kunde inte se efter ny version: " + ex.Message); }
-                try { await Task.Delay(TimeSpan.FromHours(12), _cts.Token); } catch { return; }
             }
+        }
+
+        private static string Tid(TimeSpan t) => t.TotalHours >= 1 ? $"{t.TotalHours:0.#} h" : $"{t.TotalSeconds:0} s";
+
+        private async Task KollaEnGang(string orsak)
+        {
+            try
+            {
+                var r = await Uppdatering.Hamta(Version, _cts.Token);
+                if (r != null && System.Version.TryParse(Version, out var nu) && r.Version > nu)
+                {
+                    string nyText = r.Version.ToString(3);
+                    Log($"[SYS] Ny version finns: {nyText} (sett efter: {orsak})" + (r.FilUrl != null ? ", installationsfil " + r.FilUrl : ", utan installationsfil"));
+                    _uiCtx?.Post(_ =>
+                    {
+                        _nyVersion = nyText;
+                        _release = r;
+                        if (r.Sida.Length > 0) _nyVersionSida = r.Sida;
+                        _fonster?.Uppdatera();
+                        bool senare = _config.SenareVersion == nyText && DateTime.UtcNow - _config.SenareTid < FragaIgenEfter;
+                        if (!senare && _uppdaterar == null && _notis?.Visar != nyText) _notis?.Visa(nyText);
+                    }, null);
+                }
+                else Log($"[SYS] Ingen ny version (sett efter: {orsak})");
+            }
+            catch (Exception ex) { Log($"[SYS] Kunde inte se efter ny version ({orsak}): " + ex.Message); }
+        }
+
+        /// <summary>
+        /// Provläget: Local\DikteraProvUppdatera gör samma sak som ett klick på Uppdatera, och Local\DikteraProvVaknade
+        /// samma sak som när datorn vaknar, så att provet (docs/verktyg/diktera-0.6 i siffralabs) inte behöver musen.
+        /// </summary>
+        private void ProvUppdateringen()
+        {
+            var uppdatera = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DikteraProvUppdatera");
+            var vaknade = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DikteraProvVaknade");
+            new Thread(() =>
+            {
+                var h = new WaitHandle[] { uppdatera, vaknade };
+                while (true)
+                {
+                    int i = WaitHandle.WaitAny(h);
+                    if (i == 0) { Log("[PROV] Uppdatera"); _uiCtx?.Post(_ => Uppdatera(), null); }
+                    else { Log("[PROV] Datorn vaknade"); KollaSnart("datorn vaknade"); }
+                }
+            }) { IsBackground = true, Name = "Diktera provuppdatering" }.Start();
         }
 
         /// <summary>
@@ -1077,7 +1153,11 @@ namespace DikteraTray
                         _notis?.Framsteg(1);
                         try { Uppdatering.Installera(fil); }
                         catch (Exception ex) { Log("[UPP] Installationen startade inte: " + ex.Message); _uppdaterar = null; _notis?.Stang(); OppnaSidan(); return; }
-                        Avsluta();
+                        // Installationen väntar på att Diktera stängt sig (Diktera.iss); kortet tonas ut först
+                        _notis?.Stang();
+                        var t = new System.Windows.Forms.Timer { Interval = 450 };
+                        t.Tick += (_, _) => { t.Stop(); t.Dispose(); Avsluta(); };
+                        t.Start();
                     }, null);
                 }
                 catch (Exception ex)

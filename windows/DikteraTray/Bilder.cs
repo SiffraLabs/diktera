@@ -69,6 +69,10 @@ namespace DikteraTray
                 var notis = new Notis();
                 Klocka.Fast = 100; notis.Visa("0.3.1"); Klocka.Fast = 200;
                 using (var n = notis.RitaBild(s, out _, out _)) n.Save(Path.Combine(mapp, $"ny-version-{pct}.png"), ImageFormat.Png);
+                Klocka.Fast = 100; notis.Framsteg(0.43); Klocka.Fast = 200;
+                using (var n = notis.RitaBild(s, out _, out _)) n.Save(Path.Combine(mapp, $"ny-version-hamtar-{pct}.png"), ImageFormat.Png);
+                Klocka.Fast = 100; notis.VisaKlar("0.6.0"); Klocka.Fast = 200;
+                using (var n = notis.RitaBild(s, out _, out _)) n.Save(Path.Combine(mapp, $"ny-version-klar-{pct}.png"), ImageFormat.Png);
                 Klocka.Fast = 100;
                 var f = new Fonstret(app) { Film = true };
                 foreach (Sida sida in Enum.GetValues(typeof(Sida)))

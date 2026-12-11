@@ -7,12 +7,16 @@ using System.Windows.Forms;
 namespace DikteraTray
 {
     /// <summary>
-    /// Rutan om en ny version: ett vitt kort nere till höger, en gång per version (riktning B). Glider upp 14 px och
-    /// tonas in på 0,4 s; Senare för den samma väg ner. Tar aldrig fokus från det man skriver i.
+    /// Rutan om en ny version: ett vitt kort nere till höger (riktning B). Glider upp 14 px och tonas in på 0,4 s;
+    /// Senare för den samma väg ner. Tar aldrig fokus från det man skriver i. Efter uppdateringen visar den nya
+    /// versionen samma kort, lägre och utan knappar, med beskedet att den är installerad (SFLABS-P2-108).
     /// </summary>
     internal sealed class Notis : LagerFonster
     {
-        private const float B = 290, H = 112, Marg = 30, Glid = 14;
+        private const float B = 290, HFraga = 112, HKlar = 62, Marg = 30, Glid = 14;
+        private float H => _klar ? HKlar : HFraga;
+        private bool _klar;            // beskedet efter uppdateringen: ingen knapp, stängs av sig självt
+        private readonly System.Windows.Forms.Timer _klarTimer = new System.Windows.Forms.Timer { Interval = 6000 };
         public event Action? Hamta, Senare;
 
         private string _version = "";
@@ -24,12 +28,13 @@ namespace DikteraTray
         private float _skala = 1f;
         private Screen? _skarm;
         private readonly Takt _takt;
-        private static readonly Dictionary<float, Bitmap> _skuggor = new Dictionary<float, Bitmap>();
+        private static readonly Dictionary<(float, float), Bitmap> _skuggor = new Dictionary<(float, float), Bitmap>();
 
         public Notis() : base(klickaIgenom: false)
         {
             Text = "Diktera-ny-version";
             _takt = new Takt(() => { Rita(); return _in.Ror || _l.Ror; });
+            _klarTimer.Tick += (_, _) => { _klarTimer.Stop(); Stang(); };
             MouseMove += (_, e) => SattOver(_hamta.Contains(e.Location) ? "hamta" : _senare.Contains(e.Location) ? "senare" : null);
             MouseLeave += (_, _) => SattOver(null);
             MouseDown += (_, e) => { if (_over != null) { _l.Till("t:" + _over, 1, 0.06); _takt.Starta(); } };
@@ -38,6 +43,7 @@ namespace DikteraTray
                 string? id = _over;
                 if (id != null) _l.Till("t:" + id, 0);
                 _takt.Starta();
+                if (_klar && e.Button == MouseButtons.Left) { _klarTimer.Stop(); Stang(); return; }
                 if (e.Button != MouseButtons.Left || id == null) return;
                 if (_framsteg != null) return;
                 if (id == "hamta") { Hamta?.Invoke(); return; }
@@ -58,15 +64,36 @@ namespace DikteraTray
             _takt.Starta();
         }
 
+        /// <summary>Versionen som rutan visar just nu (frågan om att uppdatera), null när den är stängd.</summary>
+        public string? Visar => _in.Mal == 1 && !_klar && _framsteg == null ? _version : null;
+
         public void Visa(string version)
         {
             _version = version;
             _framsteg = null;
+            _klar = false;
+            _klarTimer.Stop();
             _skarm = Screen.FromPoint(Cursor.Position);
             _skala = Skarmar.Skala(_skarm);
             _in.Satt(0);
             _in.Till(1, Rorelse.Lugn);
             _takt.Starta();
+        }
+
+        /// <summary>Den nya versionen kör: kortet säger att den är installerad och stängs efter 6 s eller ett klick.</summary>
+        public void VisaKlar(string version)
+        {
+            _version = version;
+            _framsteg = null;
+            _klar = true;
+            SattOver(null);
+            _skarm = Screen.FromPoint(Cursor.Position);
+            _skala = Skarmar.Skala(_skarm);
+            _in.Satt(0);
+            _in.Till(1, Rorelse.Lugn);
+            _takt.Starta();
+            _klarTimer.Stop();
+            _klarTimer.Start();
         }
 
         /// <summary>Uppdateringen pågår: knapparna byts mot hur långt hämtningen kommit.</summary>
@@ -97,11 +124,12 @@ namespace DikteraTray
         public Bitmap RitaBild(float s, out RectangleF hamta, out RectangleF senare)
         {
             float glid = (float)((1 - Math.Clamp(_in.Nu, 0, 1)) * Glid);
-            if (!_skuggor.TryGetValue(s, out var sk))
+            float H = this.H;
+            if (!_skuggor.TryGetValue((s, H), out var sk))
             {
                 sk = Skugga(new Size((int)Math.Ceiling((B + 2 * Marg) * s), (int)Math.Ceiling((H + 2 * Marg) * s)),
                     new RectangleF(Marg * s, (Marg + 10) * s, B * s, H * s), 10 * s, 28 * s, Color.FromArgb(51, 0x06, 0x1a, 0x46));
-                _skuggor[s] = sk;
+                _skuggor[(s, H)] = sk;
             }
             var bmp = new Bitmap(sk.Width, sk.Height + (int)Math.Ceiling(Glid * s), PixelFormat.Format32bppArgb);
             using var g = Utseende.Rityta(bmp);
@@ -115,9 +143,16 @@ namespace DikteraTray
             using var f135 = Utseende.Typsnitt(600, 13.5f);
             using var f125 = Utseende.Typsnitt(400, 12.5f);
             using var f13 = Utseende.Typsnitt(600, 13);
+            RectangleF Px(RectangleF r) => new RectangleF((r.X + Marg) * s, (r.Y + Marg + glid) * s, r.Width * s, r.Height * s);
+            if (_klar)
+            {
+                Utseende.Text(g, $"Diktera {_version} är installerad", f135, Utseende.Marin, 14, 26);
+                Utseende.Text(g, "Ordlistan och inställningarna följde med.", f125, Utseende.Dampad, 14, 45);
+                hamta = senare = RectangleF.Empty;
+                return bmp;
+            }
             Utseende.Text(g, $"Diktera {_version} finns", f135, Utseende.Marin, 14, 26);
             Utseende.Text(g, "Ordlistan och inställningarna följer med.", f125, Utseende.Dampad, 14, 45);
-            RectangleF Px(RectangleF r) => new RectangleF((r.X + Marg) * s, (r.Y + Marg + glid) * s, r.Width * s, r.Height * s);
             if (_framsteg is double fr)
             {
                 // Hämtningen: en tunn stapel och procenten; sist "Installerar" medan Diktera stängs och startar om

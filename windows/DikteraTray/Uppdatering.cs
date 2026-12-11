@@ -10,10 +10,11 @@ using System.Threading.Tasks;
 namespace DikteraTray
 {
     /// <summary>
-    /// Ny version från GitHub (SFLABS-P2-101). Diktera ser efter själv 20 s efter start och sedan var tolfte timme. Med
-    /// ett klick på Uppdatera hämtas installationsfilen ur releasen, storleken och kontrollsumman (sha256 som GitHub
-    /// räknat fram) jämförs, och filen körs tyst. Den stänger Diktera, byter filerna och startar Diktera igen.
-    /// Ordlistan och inställningarna ligger i %APPDATA%\Diktera och rörs inte.
+    /// Ny version från GitHub (SFLABS-P2-101, SFLABS-P2-108). Diktera ser efter själv 20 s efter start, var fjärde
+    /// timme och när datorn vaknat (Program.KollaVersion). Med ett klick på Uppdatera hämtas installationsfilen ur
+    /// releasen, storleken och kontrollsumman (sha256 som GitHub räknat fram) jämförs, och filen körs tyst. Diktera
+    /// stänger sig själv, installationen väntar på det, byter filerna utan att visa något fönster och startar Diktera
+    /// igen med --uppdaterad. Ordlistan och inställningarna ligger i %APPDATA%\Diktera och rörs inte.
     /// DIKTERA_UPPDATERING_URL pekar på en annan adress än GitHubs (för prov med en egen release).
     /// </summary>
     internal static class Uppdatering
@@ -119,7 +120,10 @@ namespace DikteraTray
             return fil;
         }
 
-        /// <summary>Kör installationsfilen tyst; den startar Diktera igen när den är klar (/starta=1 i Diktera.iss).</summary>
+        /// <summary>
+        /// Kör installationsfilen tyst; den väntar på att Diktera stängt sig och startar Diktera igen när den är klar
+        /// (/starta=1 i Diktera.iss).
+        /// </summary>
         public static void Installera(string fil)
         {
             Process.Start(new ProcessStartInfo(fil, "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /starta=1") { UseShellExecute = true });
