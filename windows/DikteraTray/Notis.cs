@@ -127,7 +127,8 @@ namespace DikteraTray
             float H = this.H;
             if (!_skuggor.TryGetValue((s, H), out var sk))
             {
-                sk = Skugga(new Size((int)Math.Ceiling((B + 2 * Marg) * s), (int)Math.Ceiling((H + 2 * Marg) * s)),
+                // 12 px extra nedtill: skuggan ligger 10 px under kortet och suddas 28 px, annars klipps den av
+                sk = Skugga(new Size((int)Math.Ceiling((B + 2 * Marg) * s), (int)Math.Ceiling((H + 2 * Marg + 12) * s)),
                     new RectangleF(Marg * s, (Marg + 10) * s, B * s, H * s), 10 * s, 28 * s, Color.FromArgb(51, 0x06, 0x1a, 0x46));
                 _skuggor[(s, H)] = sk;
             }
