@@ -1,4 +1,6 @@
-# <img src="docs/bilder/ikon.png" width="40" align="top" alt=""> Diktera
+<img src="docs/bilder/diktera.svg" width="96" alt="Diktera">
+
+# Diktera
 
 **Gratis, blixtsnabb och 100 % lokal diktering på svenska för Windows.**  
 *Ett open source-alternativ till Wispr Flow och Superwhisper — byggt av [SiffraLabs](https://siffralabs.se).*
