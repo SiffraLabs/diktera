@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
 from .paths import get_replacements_path
 
 SAMPLE_RATE = 16000
@@ -27,6 +29,9 @@ class WordToken:
     start: float
     end: float
     word: str
+    # När ljudet i ordet tar slut, om det är känt (Pianissimo: sista bokstavens tidsstämpel). Används för pausen
+    # efter ordet; saknas det räknas från end.
+    talslut: float | None = None
 
     @property
     def norm(self) -> str:
@@ -66,6 +71,92 @@ def near_same_word(a: str, b: str) -> bool:
     if len(shorter) >= 3 and longer.endswith(shorter) and len(longer) >= 5:
         return True
     return False
+
+
+# ---------- Punkt bara vid längre pauser (SFLABS-P2-102) ----------
+#
+# Pianissimo sätter punkt där talet stannar upp en kort stund, också mitt i en mening ("dikterings. appen. som vi
+# byggde"), och modellen har ingen inställning för det. Punkten efter ett ord hålls därför tillbaka tills nästa ord
+# kommer: var tystnaden mellan dem minst MIN_PAUS sekunder står punkten kvar och nästa ord får stor bokstav, annars
+# stryks den och ett vanligt småord efter den får liten bokstav. Sista punkten när knappen släpps står alltid kvar.
+
+MIN_PAUS = 0.7  # s tystnad som räknas som en längre paus
+
+# Ord som aldrig är namn och därför får liten bokstav när punkten före dem stryks ("appen. Som" blir "appen som").
+# Andra ord behåller sin stora bokstav, så att namn som Hannes och Siffra står kvar.
+SMAORD = frozenset(
+    """och men så sen sedan det den de dem jag du vi ni han hon man att som är var blir har hade ska skulle kan kunde
+    vill ville eller för om när då nu här där ja nej okej alltså typ kanske eh ehm öh mm liksom också även inte bara
+    i på med till av från en ett vad hur varför vilken vilket vem precis absolut fast utan eftersom innan efter sin
+    sitt sina min mitt mina din ditt dina vår vårt våra er ert era deras hans hennes dess något några någon ingen
+    inget inga allt alla mer mest lite väldigt ganska jo ju nog väl""".split()
+)
+
+
+def _forsta_bokstav(text: str, stor: bool) -> str:
+    for i, c in enumerate(text):
+        if c.isalpha():
+            return text[:i] + (c.upper() if stor else c.lower()) + text[i + 1 :]
+    return text
+
+
+def _karna(text: str) -> str:
+    return text.strip().rstrip(".")
+
+
+def tyst_paus(audio: np.ndarray, offset: float, fran: float, till: float, ruta: float = 0.02) -> float | None:
+    """Längsta sammanhängande tystnaden (s) i ljudet mellan två tidpunkter (sekunder från inspelningens början).
+
+    Tystnad är rutor om 20 ms vars ljudnivå ligger nära bruset i ljudet runt omkring. None när den delen av ljudet
+    inte finns kvar."""
+    n = int(ruta * SAMPLE_RATE)
+    i0 = max(0, int(round((fran - offset) * SAMPLE_RATE)))
+    i1 = min(len(audio), int(round((till - offset) * SAMPLE_RATE)))
+    if i1 - i0 < n or len(audio) < 4 * n:
+        return None
+    hela = audio[: (len(audio) // n) * n].reshape(-1, n)
+    niva = np.sqrt(np.mean(hela.astype(np.float64) ** 2, axis=1))
+    brus, tal = float(np.percentile(niva, 10)), float(np.percentile(niva, 90))
+    grans = min(max(3.0 * brus, 0.06 * tal, 0.002), 0.4 * tal) if tal > 0 else 0.002
+    langst = kor = 0
+    for i in range(i0, i1 - n + 1, n):
+        rms = float(np.sqrt(np.mean(audio[i : i + n].astype(np.float64) ** 2)))
+        kor = kor + 1 if rms < grans else 0
+        langst = max(langst, kor)
+    return langst * ruta
+
+
+class Punkter:
+    """Håller tillbaka punkten efter ett ord tills pausen till nästa ord är känd (se MIN_PAUS)."""
+
+    def __init__(self, min_paus: float = MIN_PAUS) -> None:
+        self.min_paus = min_paus
+        self.vantar = False
+
+    def reset(self) -> None:
+        self.vantar = False
+
+    def ord(self, text: str, paus_fore: float | None) -> str:
+        """Ordet som det ska skrivas. paus_fore är tystnaden före ordet; den behövs bara när vantar är sann."""
+        fore = ""
+        if self.vantar:
+            if paus_fore is not None and paus_fore >= self.min_paus:
+                fore = "."
+                text = _forsta_bokstav(text, stor=True)
+            elif _karna(text).lower() in SMAORD:
+                text = _forsta_bokstav(text, stor=False)
+        karna = text.strip()
+        # Bara en punkt efter ett vanligt ord: inte förkortningar (t.ex.), tal (3.) eller tre punkter
+        self.vantar = karna.endswith(".") and not karna.endswith("..") and len(karna) >= 3 and karna[:-1].isalpha()
+        if self.vantar:
+            text = text.rstrip()[:-1]
+        return fore + text
+
+    def slut(self) -> str:
+        """Knappen är släppt: en punkt som hålls tillbaka skrivs ut."""
+        ut = "." if self.vantar else ""
+        self.vantar = False
+        return ut
 
 
 class ReplacementDictionary:

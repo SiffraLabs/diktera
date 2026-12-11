@@ -212,6 +212,9 @@ namespace DikteraTray
         private SynchronizationContext? _uiCtx;
         private Cellen? _cellen;
         private Menyn? _menyn;
+        private readonly Senaste _senaste = new Senaste(); // de senaste dikteringarna i menyn (SFLABS-P2-102)
+        private List<Diktering> _menySenaste = new List<Diktering>(); // listan som menyn visar just nu
+        private Malet? _malet; // appen där markören stod, dit en diktering ur menyn skrivs
         private Baren? _baren;
         private Fonstret? _fonster;
         private Valkommen? _valkommen;
@@ -255,7 +258,9 @@ namespace DikteraTray
         {
             _args = args ?? Array.Empty<string>();
             string appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            _appDataDir = Path.Combine(appData, "Diktera");
+            // Provläge: DIKTERA_PROV_MAPP ger en egen mapp för inställningar och logg, så att ett prov kan köras bredvid
+            // den Diktera som är installerad utan att röra den (se Program.Main för den egna mutexen)
+            _appDataDir = Environment.GetEnvironmentVariable("DIKTERA_PROV_MAPP") ?? Path.Combine(appData, "Diktera");
             _configPath = Path.Combine(_appDataDir, "config.json");
             _logPath = Path.Combine(_appDataDir, "diktera.log");
             _replacementsPath = Path.Combine(_appDataDir, "replacements.json");
@@ -412,7 +417,8 @@ namespace DikteraTray
         private MenyData MenynsData()
         {
             var c = CellensData();
-            return new MenyData(c.Lage, c.Prick, c.Tangent, ListMicrophones(), _micDeviceId, _nyVersion);
+            _menySenaste = _senaste.Lista();
+            return new MenyData(c.Lage, c.Prick, c.Tangent, ListMicrophones(), _micDeviceId, _nyVersion, _menySenaste);
         }
 
         private void VaxlaMenyn(Point vid)
@@ -424,6 +430,29 @@ namespace DikteraTray
             _menyn.Oppna(MenynsData(), vid);
         }
 
+        /// <summary>
+        /// Provläget (DIKTERA_PROV_MAPP): menyn öppnas vid klockan som vid ett högerklick varje gång händelsen
+        /// Local\DikteraProvMeny sätts, och var raden med den senaste dikteringen står skrivs i loggen, så att provet kan
+        /// klicka på den med musen (docs/verktyg/diktera-0.5 i siffralabs).
+        /// </summary>
+        private void ProvMenyn()
+        {
+            var signal = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DikteraProvMeny");
+            var trad = new Thread(() =>
+            {
+                while (signal.WaitOne())
+                    _uiCtx?.Post(_ =>
+                    {
+                        if (_menyn == null) return;
+                        var yta = Screen.PrimaryScreen!.WorkingArea;
+                        if (!_menyn.Oppen) VaxlaMenyn(new Point(yta.Right - 60, yta.Bottom + 20));
+                        var r = _menyn.Ruta("sen:0");
+                        Log("[PROV] Menyn öppen, målet " + _malet?.Fonster.ToInt64() + (r.HasValue ? $", sen:0 vid {r.Value.X} {r.Value.Y} {r.Value.Width} {r.Value.Height}" : ", ingen rad sen:0"));
+                    }, null);
+            }) { IsBackground = true, Name = "Diktera provmeny" };
+            trad.Start();
+        }
+
         private void MenyVal(string id)
         {
             Log("[MENY] " + id);
@@ -433,6 +462,11 @@ namespace DikteraTray
                 ValjMik(mik, namn);
                 return;
             }
+            if (id.StartsWith("sen:") && int.TryParse(id.Substring(4), out int nr) && nr >= 0 && nr < _menySenaste.Count)
+            {
+                SkrivIgen(_menySenaste[nr].Text);
+                return;
+            }
             switch (id)
             {
                 case "inst": VisaFonster(Sida.Allmant); break;
@@ -440,6 +474,31 @@ namespace DikteraTray
                 case "upp": Uppdatera(); break;
                 case "avsluta": Avsluta(); break;
             }
+        }
+
+        /// <summary>
+        /// En diktering ur menyn skrivs in igen där markören stod (SFLABS-P2-102): appen tas fram och texten skrivs som
+        /// en diktering, på en gång. Går det inte att skriva där läggs den i Urklipp och Baren säger det.
+        /// </summary>
+        private void SkrivIgen(string text)
+        {
+            var malet = _malet;
+            bool framme = malet != null && malet.TaFram();
+            Task.Run(() =>
+            {
+                bool ok = framme && malet!.VantaPa(600);
+                Thread.Sleep(60); // låt appen ge markören fokus innan tangenterna kommer
+                Log("[SENASTE] Skrivs in igen, " + text.Length + " tecken" + (ok ? "" : " (appen kom inte fram)"));
+                if (ok) SkrivEllerUrklipp(text);
+                else
+                {
+                    _uiCtx?.Post(_ =>
+                    {
+                        try { Clipboard.SetText(text); } catch { }
+                        _baren?.Byt(BarLage.Fel);
+                    }, null);
+                }
+            });
         }
 
         private void VisaFonster(Sida sida)
@@ -653,6 +712,7 @@ namespace DikteraTray
             };
 
             _cellen = new Cellen(CellensData());
+            _malet = new Malet();
             _menyn = new Menyn(MenynsData());
             _menyn.Klickad += MenyVal;
             _cellen.OrdlistaKlickad += () => VisaFonster(Sida.Ordlista);
@@ -710,6 +770,7 @@ namespace DikteraTray
                 if (ii + 1 < _args.Length) Enum.TryParse(_args[ii + 1], true, out sida);
                 _uiCtx.Post(_ => VisaFonster(sida), null);
             }
+            if (Environment.GetEnvironmentVariable("DIKTERA_PROV_MAPP") != null) ProvMenyn();
             if (Array.IndexOf(_args, "--ny-version") >= 0) _uiCtx.Post(_ => { _nyVersion = "0.3.1"; _notis?.Visa("0.3.1"); }, null);
             // Diktera.exe --meny: öppnar menyn vid klockan när motorn svarat (högst 40 s), för prov och skärmbilder
             if (Array.IndexOf(_args, "--meny") >= 0)
@@ -1372,6 +1433,7 @@ namespace DikteraTray
                         {
                             Log("[TXT] " + text);
                             _utmatning.Lagg(text);
+                            _senaste.Lagg(text);
                             RaknaOrd(text);
                             Interlocked.Add(ref _sessionOrd, text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length);
                             UpdateTrayState(null);
@@ -1379,6 +1441,7 @@ namespace DikteraTray
                     }
                     else if (msgType == "done")
                     {
+                        _senaste.Klar(DateTime.Now);
                         // Bocken först när sista tecknet är skrivet
                         _utmatning.NarTom(() => _uiCtx?.Post(_ => SkrivetKlart(), null));
                     }
@@ -1491,6 +1554,7 @@ namespace DikteraTray
             _prov.Dispose();
             _knappen?.Dispose();
             _knappen = null;
+            _malet?.Dispose();
             if (_tray != null)
             {
                 _tray.Visible = false;
@@ -1524,7 +1588,8 @@ namespace DikteraTray
                 return;
             }
 
-            using var mutex = new Mutex(true, "Global\\DikteraTrayApp", out bool createdNew);
+            bool prov = Environment.GetEnvironmentVariable("DIKTERA_PROV_MAPP") != null;
+            using var mutex = new Mutex(true, prov ? "Global\\DikteraTrayAppProv" : "Global\\DikteraTrayApp", out bool createdNew);
             if (!createdNew) return;
 
             // Diktera.exe --visa: öppnar Cellen direkt när appen startat.
