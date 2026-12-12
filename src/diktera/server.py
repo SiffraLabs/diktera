@@ -200,11 +200,13 @@ async def handle_client(
                 if not active:
                     continue
                 committed, tentative, infer_ms = await loop.run_in_executor(None, streamer.step)
-                if not active:
-                    continue
+                # Orden som steget skrev ut skickas också när knappen släppts medan steget pågick: motorn räknar dem
+                # som skrivna, så slutigenkänningen (finish, som väntar på låset) tar inte med dem igen.
                 if committed:
                     log.info("-> Stream (%.0fms): %d tecken", infer_ms, len(committed))
                     await websocket.send(json.dumps({"type": "commit", "text": committed}))
+                if not active:
+                    continue
                 if tentative:
                     await websocket.send(json.dumps({"type": "partial", "text": tentative}))
 

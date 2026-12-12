@@ -78,7 +78,8 @@ def near_same_word(a: str, b: str) -> bool:
 # Pianissimo sätter punkt där talet stannar upp en kort stund, också mitt i en mening ("dikterings. appen. som vi
 # byggde"), och modellen har ingen inställning för det. Punkten efter ett ord hålls därför tillbaka tills nästa ord
 # kommer: var tystnaden mellan dem minst MIN_PAUS sekunder står punkten kvar och nästa ord får stor bokstav, annars
-# stryks den och ett vanligt småord efter den får liten bokstav. Sista punkten när knappen släpps står alltid kvar.
+# stryks den och ett vanligt ord efter den får liten bokstav (SMAORD, och de hela ord som finns i modellens ordlista).
+# Sista punkten när knappen släpps står alltid kvar.
 
 MIN_PAUS = 0.7  # s tystnad som räknas som en längre paus
 
@@ -126,11 +127,28 @@ def tyst_paus(audio: np.ndarray, offset: float, fran: float, till: float, ruta: 
     return langst * ruta
 
 
+def vanliga_ord(vocab: Path) -> frozenset[str]:
+    """Hela ord med liten bokstav i modellens ordlista (vocab.txt, "▁folk 1234"). Vanliga ord finns där som hela ord,
+    namn bara i delar (Hannes, Sverige, Stockholm), så ett ord härifrån är inget namn och får liten bokstav när punkten
+    före det stryks."""
+    ut = set()
+    try:
+        rader = vocab.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return frozenset()
+    for rad in rader:
+        tok = rad.split(" ", 1)[0]
+        if tok.startswith("▁") and len(tok) > 2 and tok[1:].isalpha() and tok[1:].islower():
+            ut.add(tok[1:])
+    return frozenset(ut)
+
+
 class Punkter:
     """Håller tillbaka punkten efter ett ord tills pausen till nästa ord är känd (se MIN_PAUS)."""
 
-    def __init__(self, min_paus: float = MIN_PAUS) -> None:
+    def __init__(self, min_paus: float = MIN_PAUS, vanliga: frozenset[str] = frozenset()) -> None:
         self.min_paus = min_paus
+        self.vanliga = vanliga
         self.vantar = False
 
     def reset(self) -> None:
@@ -143,7 +161,7 @@ class Punkter:
             if paus_fore is not None and paus_fore >= self.min_paus:
                 fore = "."
                 text = _forsta_bokstav(text, stor=True)
-            elif _karna(text).lower() in SMAORD:
+            elif self._inget_namn(_karna(text)):
                 text = _forsta_bokstav(text, stor=False)
         karna = text.strip()
         # Bara en punkt efter ett vanligt ord: inte förkortningar (t.ex.), tal (3.) eller tre punkter
@@ -151,6 +169,13 @@ class Punkter:
         if self.vantar:
             text = text.rstrip()[:-1]
         return fore + text
+
+    def _inget_namn(self, karna: str) -> bool:
+        """Ett småord, eller ett vanligt ord i modellens ordlista skrivet med bara första bokstaven stor (inte EU)."""
+        lag = karna.lower()
+        if lag in SMAORD:
+            return True
+        return lag in self.vanliga and karna[1:] == lag[1:]
 
     def slut(self) -> str:
         """Knappen är släppt: en punkt som hålls tillbaka skrivs ut."""

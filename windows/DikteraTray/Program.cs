@@ -197,9 +197,9 @@ namespace DikteraTray
         private MikBesked _mikBesked;      // senaste felet från mikrofonen, för Baren och mikrofonsidan
         private long _ljudBytes;           // ljud till motorn i den här inspelningen (16 kHz mono), för loggen
         // Tystnadskollen: den starkaste halva biten i inspelningen, i dBFS. Under TystDb har mikrofonen
-        // inte gett något som kan vara tal (motorn skriver inget under cirka −50 dBFS), så text som ändå kommer skrivs
+        // inte gett något som kan vara tal (motorn skriver inget under cirka −70 dBFS), så text som ändå kommer skrivs
         // inte, och en inspelning på minst TystSek som inte gav någon text får beskedet att mikrofonen verkar avstängd.
-        private const double TystDb = -55, TystSek = 1.0;
+        private const double TystDb = -70, TystSek = 1.0;
         private double _toppNu = -120;
         private double _inspeladSek;
         private Knappen? _knappen;
@@ -1212,11 +1212,23 @@ namespace DikteraTray
             _uppdaterar = 0;
             _notis?.Framsteg(0);
             _fonster?.Uppdatera();
-            Log("[UPP] Hämtar " + r.FilUrl);
             Task.Run(async () =>
             {
                 try
                 {
+                    // Rutan kan ha visats för flera timmar sedan, och en nyare version kan ha kommit sedan dess. GitHub
+                    // tillfrågas igen vid klicket, så att den senaste installeras direkt och inte en version i taget.
+                    Uppdatering.Release? farsk = null;
+                    try { farsk = await Uppdatering.Hamta(Version, _cts.Token); }
+                    catch (Exception ex) { Log("[UPP] Kunde inte se efter en nyare version, tar " + r.Version.ToString(3) + ": " + ex.Message); }
+                    var vald = Uppdatering.Senaste(r, farsk);
+                    if (vald != r)
+                    {
+                        Log($"[UPP] {vald.Version.ToString(3)} har kommit sedan rutan visade {r.Version.ToString(3)}, tar den");
+                        r = vald;
+                        _uiCtx?.Post(_ => { _release = vald; _nyVersion = vald.Version.ToString(3); _fonster?.Uppdatera(); }, null);
+                    }
+                    Log("[UPP] Hämtar " + r.FilUrl);
                     double senast = -1;
                     string fil = await Uppdatering.HamtaFil(r, p =>
                     {

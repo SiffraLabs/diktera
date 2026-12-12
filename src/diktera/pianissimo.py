@@ -6,6 +6,7 @@ import os
 import shutil
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -21,9 +22,14 @@ from .text_utils import (
     near_same_word,
     strip_committed_overlap,
     tyst_paus,
+    vanliga_ord,
 )
 
 DEFAULT_PIANISSIMO_MODEL = "KlangAI/pianissimo-sv-onnx"
+# Under den här ljudnivån (rms, cirka −70 dBFS) är mikrofonen avstängd eller död, och ljudet känns inte igen. Tal på
+# låg nivå känns igen lika bra som på full nivå, och modellen skriver inget av rent brus, så spärren ligger så lågt.
+# Förut låg den på 0,003 (cirka −50 dBFS), och en tyst mikrofon gav då ingen text alls.
+TYST_RMS = 0.0003
 # Modellen hämtas i en fast version (commit på Hugging Face, 2026-10-01), inte den senaste: en ändring i förrådet når
 # ingen förrän vi bytt hashen här och provat den nya versionen.
 DEFAULT_PIANISSIMO_REVISION = "63730c6021234f26b9bbae9a07a04fec39e7a52e"
@@ -89,6 +95,10 @@ def load_pianissimo_model(
     # Warmup ONNX Runtime session
     dummy = np.zeros(int(0.5 * SAMPLE_RATE), dtype=np.float32)
     model.recognize(dummy, sample_rate=SAMPLE_RATE)
+    try:
+        model.diktera_vanliga_ord = vanliga_ord(local_dir / "vocab.txt")
+    except AttributeError:
+        pass  # då får bara småorden liten bokstav, som förut
     return model
 
 
@@ -140,7 +150,7 @@ class PianissimoStreamingTranscriber:
         edge_margin_seconds: float = 0.24,
         force_commit_age_seconds: float = 0.90,
         max_buffer_seconds: float = 8.0,
-        rms_threshold: float = 0.003,
+        rms_threshold: float = TYST_RMS,
         replacements_path: str | Path | None = None,
     ) -> None:
         self.model = model
@@ -150,7 +160,7 @@ class PianissimoStreamingTranscriber:
         self.max_buffer_seconds = max_buffer_seconds
         self.rms_threshold = rms_threshold
         self.dictionary = ReplacementDictionary(replacements_path)
-        self.punkter = Punkter()
+        self.punkter = Punkter(vanliga=getattr(model, "diktera_vanliga_ord", frozenset()))
         self._lock = threading.Lock()
         self.reset()
 
@@ -181,17 +191,21 @@ class PianissimoStreamingTranscriber:
         offset: float,
         last_committed_end: float,
         committed_norms: list[str],
-    ) -> tuple[list[WordToken], float]:
+    ) -> tuple[list[WordToken], float, str]:
+        """Orden efter det som redan skrivits, tiden, och tecknet (. ? !) som modellen nu sätter efter det sista
+        skrivna ordet. Ett ord skrivs ofta innan modellen hört pausen efter det, och först i en senare igenkänning får
+        det sin punkt eller sitt frågetecken; utan tecknet blev bara nästa ords stora bokstav kvar."""
         t0 = time.perf_counter()
         if len(audio) < int(0.15 * SAMPLE_RATE):
-            return [], 0.0
+            return [], 0.0, ""
 
         rms = float(np.sqrt(np.mean(audio**2)))
         if rms < self.rms_threshold:
-            return [], 0.0
+            return [], 0.0, ""
 
         res = self.model.recognize(audio, sample_rate=SAMPLE_RATE)
-        words = _tokens_to_words(res.tokens, res.timestamps, offset)
+        alla = _tokens_to_words(res.tokens, res.timestamps, offset)
+        words = alla
 
         if last_committed_end > 0.0:
             words = [w for w in words if w.start >= last_committed_end - 0.06]
@@ -201,8 +215,32 @@ class PianissimoStreamingTranscriber:
         while words and committed_norms and near_same_word(words[0].norm, committed_norms[-1]):
             words.pop(0)
 
+        # Orden som är kvar är slutet av alla; ordet före dem är det sista skrivna, om modellen hörde det likadant
+        efter = ""
+        k = len(alla) - len(words)
+        if committed_norms and k > 0 and near_same_word(alla[k - 1].norm, committed_norms[-1]):
+            tecken = alla[k - 1].word.strip()[-1:]
+            efter = tecken if tecken in ".?!" else ""
+
         elapsed_ms = (time.perf_counter() - t0) * 1000.0
-        return words, elapsed_ms
+        return words, elapsed_ms, efter
+
+    def _i_efterhand(self, efter: str) -> str:
+        """Modellen har satt efter (. ? !) på det senast skrivna ordet, som skrevs utan tecken. Frågetecken och
+        utropstecken skrivs direkt (före nästa ord); en punkt hålls tillbaka som andra punkter (Punkter), så att den
+        bara står kvar vid en längre paus och annars bara ger liten bokstav på nästa vanliga ord."""
+        forra = self.forra_ord
+        if not efter or forra is None:
+            return ""
+        karna = forra.word.strip()
+        if not karna or karna[-1] in ".?!…:;,":
+            return ""
+        self.forra_ord = replace(forra, word=forra.word.rstrip() + efter)
+        if efter in "?!":
+            return efter
+        if karna.isalpha() and len(karna) >= 2:
+            self.punkter.vantar = True
+        return ""
 
     def _paus_fore(self, ord_: WordToken) -> float | None:
         """Tystnaden mellan förra skrivna ordet och det här, mätt i ljudet (tidsstämplarna om ljudet är borta)."""
@@ -264,14 +302,15 @@ class PianissimoStreamingTranscriber:
             committed_norms_snap = list(self.committed_norms)
 
         audio_end = offset_snap + (len(audio_snap) / SAMPLE_RATE)
-        current_words, infer_ms = self._recognize_snapshot(
+        current_words, infer_ms, efter = self._recognize_snapshot(
             audio_snap, offset_snap, last_committed_snap, committed_norms_snap
         )
 
         with self._lock:
+            fore = self._i_efterhand(efter)
             if not current_words:
                 self.last_hypothesis = []
-                return "", "", infer_ms
+                return fore, "", infer_ms
 
             safe_cutoff = audio_end - self.edge_margin_seconds
             agree_count = 0
@@ -295,10 +334,10 @@ class PianissimoStreamingTranscriber:
             committed_tokens = current_words[:commit_count]
             remaining_tokens = current_words[commit_count:]
 
-            emitted = ""
+            emitted = fore
             if committed_tokens:
                 self.last_committed_end = committed_tokens[-1].end
-                emitted = self._format_emission(committed_tokens)
+                emitted += self._format_emission(committed_tokens)
                 self._maybe_trim_buffer_locked()
 
             self.last_hypothesis = remaining_tokens
@@ -317,13 +356,13 @@ class PianissimoStreamingTranscriber:
             self.reset()
             return (sista + " " if sista else ""), 0.0
 
-        final_words, infer_ms = self._recognize_snapshot(
+        final_words, infer_ms, efter = self._recognize_snapshot(
             audio_snap, offset_snap, last_committed_snap, committed_norms_snap
         )
         with self._lock:
-            emitted = ""
+            emitted = self._i_efterhand(efter)
             if final_words:
-                emitted = self._format_emission(final_words)
+                emitted += self._format_emission(final_words)
             emitted += self.punkter.slut()
             if emitted and not emitted.endswith(" "):
                 emitted += " "

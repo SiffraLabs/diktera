@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from diktera.text_utils import MIN_PAUS, SAMPLE_RATE, Punkter, tyst_paus
+from diktera.text_utils import MIN_PAUS, SAMPLE_RATE, Punkter, tyst_paus, vanliga_ord
 
 
 def skriv(ord_och_pauser: list[tuple[str, float | None]]) -> str:
@@ -71,3 +71,16 @@ def test_tyst_paus_med_offset_och_ljud_som_saknas() -> None:
     ljud = _ljud([("tal", 1.0), ("tyst", 0.8), ("tal", 1.0)])
     assert abs(tyst_paus(ljud, 10.0, 10.9, 11.9) - 0.8) <= 0.06
     assert tyst_paus(ljud, 10.0, 2.0, 3.0) is None
+
+
+def test_vanligt_ord_ur_modellens_ordlista_far_liten_bokstav_men_inte_namn_och_forkortningar() -> None:
+    p = Punkter(vanliga=frozenset({"folk", "två", "eu"}))
+    ut = "".join(p.ord(o, 0.1) for o in ["någonting.", " Folk", " är.", " Hannes", " vet.", " EU", " två."]) + p.slut()
+    assert ut == "någonting folk är Hannes vet EU två."
+
+
+def test_vanliga_ord_lases_ur_ordlistan(tmp_path) -> None:
+    vocab = tmp_path / "vocab.txt"
+    vocab.write_text("<unk> 0\n▁folk 1\n▁Vi 2\n▁två 3\n▁s 4\nen 5\n▁e-post 6\n", encoding="utf-8")
+    assert vanliga_ord(vocab) == frozenset({"folk", "två"})
+    assert vanliga_ord(tmp_path / "saknas.txt") == frozenset()

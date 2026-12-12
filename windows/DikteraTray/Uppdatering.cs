@@ -10,11 +10,12 @@ using System.Threading.Tasks;
 namespace DikteraTray
 {
     /// <summary>
-    /// Ny version från GitHub. Diktera ser efter själv 20 s efter start, var fjärde
-    /// timme och när datorn vaknat (Program.KollaVersion). Med ett klick på Uppdatera hämtas installationsfilen ur
-    /// releasen, storleken och kontrollsumman (sha256 som GitHub räknat fram) jämförs, och filen körs tyst. Diktera
-    /// stänger sig själv, installationen väntar på det, byter filerna utan att visa något fönster och startar Diktera
-    /// igen med --uppdaterad. Ordlistan och inställningarna ligger i %APPDATA%\Diktera och rörs inte.
+    /// Ny version från GitHub. Diktera ser efter själv 20 s efter start, var fjärde timme och när datorn vaknat
+    /// (Program.KollaVersion). Med ett klick på Uppdatera frågas GitHub igen efter den senaste releasen (rutan kan ha
+    /// visats för flera timmar sedan), installationsfilen hämtas ur den, storleken och kontrollsumman (sha256 som
+    /// GitHub räknat fram) jämförs, och filen körs tyst. Diktera stänger sig själv, installationen väntar på det, byter
+    /// filerna utan att visa något fönster och startar Diktera igen med --uppdaterad. Ordlistan och inställningarna
+    /// ligger i %APPDATA%\Diktera och rörs inte.
     /// DIKTERA_UPPDATERING_URL pekar på en annan adress än GitHubs (för prov med en egen release).
     /// </summary>
     internal static class Uppdatering
@@ -60,6 +61,13 @@ namespace DikteraTray
             }
             return new Release(v, sida, url, storlek, sha);
         }
+
+        /// <summary>
+        /// Vilken release som ska installeras vid klicket på Uppdatera: den som GitHub säger är senaste just nu (farsk),
+        /// om den har en installationsfil och inte är äldre än den rutan visade (sparad); annars den sparade.
+        /// </summary>
+        public static Release Senaste(Release sparad, Release? farsk) =>
+            farsk != null && farsk.FilUrl != null && farsk.Version >= sparad.Version ? farsk : sparad;
 
         /// <summary>
         /// Går det att uppdatera på plats? Bara när Diktera kör där installationsfilen lägger den
