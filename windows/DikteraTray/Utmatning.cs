@@ -7,7 +7,7 @@ using System.Threading;
 namespace DikteraTray
 {
     /// <summary>
-    /// Takten Jämn (SFLABS-P3-99, vald av Sami 2026-12-10): motorn bekräftar ett ord i taget med 0,2–1,6 s mellanrum,
+    /// Takten Jämn: motorn bekräftar ett ord i taget med 0,2–1,6 s mellanrum,
     /// och skrevs varje bekräftelse ut på en gång kom texten i ryck. Kön skrivs i stället ut ett tecken i taget. Varje
     /// steg får kön en budget takt * dt, där takt = 5 tecken/s + kö / 0,4 s: snabbare när kön växer, så den hinner
     /// alltid ikapp. När knappen släpps töms resten inom 0,15 s, och det motorn skickar efter släppet skrivs lika

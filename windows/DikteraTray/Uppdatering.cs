@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 namespace DikteraTray
 {
     /// <summary>
-    /// Ny version från GitHub (SFLABS-P2-101, SFLABS-P2-108). Diktera ser efter själv 20 s efter start, var fjärde
+    /// Ny version från GitHub. Diktera ser efter själv 20 s efter start, var fjärde
     /// timme och när datorn vaknat (Program.KollaVersion). Med ett klick på Uppdatera hämtas installationsfilen ur
     /// releasen, storleken och kontrollsumman (sha256 som GitHub räknat fram) jämförs, och filen körs tyst. Diktera
     /// stänger sig själv, installationen väntar på det, byter filerna utan att visa något fönster och startar Diktera

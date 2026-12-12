@@ -12,12 +12,12 @@ namespace DikteraTray
         string? NyVersion, List<Diktering>? Senaste = null);
 
     /// <summary>
-    /// Menyn vid högerklick på ikonen vid klockan, i appens stil i stället för Windows grå meny (SFLABS-P2-101).
+    /// Menyn vid högerklick på ikonen vid klockan, i appens stil i stället för Windows grå meny.
     /// Förebilderna (utkast/verktyg-diktera/meny/forebilder.md i siffralabs): läget överst som Superwhisper, raderna och
     /// gruppernas streck som Windows 11, bocken till vänster om det valda som Linear. Ett vitt kort med 12 px rundning,
     /// rader på 34 px, korallton under musen. Mikrofonerna står direkt i menyn med bock vid den valda, så att ett klick
-    /// byter (skiss B, Samis val 2026-12-11). Under läget står de senaste dikteringarna, nyaste först med tiden dämpad
-    /// till höger som i Windows Urklippshistorik (Win+V); ett klick skriver in den igen där markören står (SFLABS-P2-102).
+    /// byter (skiss B). Under läget står de senaste dikteringarna, nyaste först med tiden dämpad
+    /// till höger som i Windows Urklippshistorik (Win+V); ett klick skriver in den igen där markören står.
     /// Gruppen syns först när något dikterats. Öppnas vid musen ovanför Aktivitetsfältet, glider upp 6 px och tonas in
     /// på 0,2 s; stängs när man klickar utanför, väljer något eller trycker Esc.
     /// </summary>

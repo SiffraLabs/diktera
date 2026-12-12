@@ -1,6 +1,6 @@
 ; Inno Setup-skript för Diktera (SiffraLabs). Diktera hette DiktoFlow till och med 0.1.0.
 #define MyAppName "Diktera"
-#define MyAppVersion "0.6.4"
+#define MyAppVersion "0.6.5"
 #define MyAppPublisher "SiffraLabs"
 #define MyAppURL "https://github.com/SiffraLabs/diktera"
 #define MyAppExeName "Diktera.exe"
@@ -43,6 +43,9 @@ Name: "autostart"; Description: "Starta Diktera automatiskt med Windows"; GroupD
 Type: filesandordirs; Name: "{localappdata}\Programs\DiktoFlow"
 Type: files; Name: "{autoprograms}\DiktoFlow.lnk"
 Type: files; Name: "{autodesktop}\DiktoFlow.lnk"
+; Motorns mapp töms före varje installation, så att filer från äldre versioner (en annan Python-version, gamla
+; paketversioner) inte ligger kvar bredvid de nya. Inställningar, ordlista, loggar och språkmodell ligger utanför {app}.
+Type: filesandordirs; Name: "{app}\server"
 
 [Files]
 Source: "..\..\dist\tray\Diktera.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -73,7 +76,7 @@ begin
   Result := ExpandConstant('{param:starta|0}') = '1';
 end;
 
-// Diktera stängs innan filerna byts, annars är de låsta (SFLABS-P2-108). Uppdateringen inifrån Diktera stänger Diktera
+// Diktera stängs innan filerna byts, annars är de låsta. Uppdateringen inifrån Diktera stänger Diktera
 // själv; här väntas på att den släppt sin mutex (högst 20 s). Det som ändå är kvar i programmappen, och en gammal
 // DiktoFlow, stängs genom WMI i stället för med taskkill, så att inget konsolfönster blinkar fram.
 procedure Stang(Namn: String; BaraIMapp: Boolean);

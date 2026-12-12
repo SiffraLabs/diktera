@@ -117,7 +117,7 @@ def test_server_without_console_logs_to_file(tmp_path: Path) -> None:
 
 
 def test_andra_motorer_skriver_inte_over_dikteras_logg(tmp_path: Path) -> None:
-    """SFLABS-P3-115: en motor som inte startas av Dikteras app (Anteckna, en provkopia) rör inte Dikteras motorlogg, och
+    """En motor som inte startas av Dikteras app (Anteckna, en provkopia) rör inte Dikteras motorlogg, och
     Dikteras egen motor behåller sin logg över en omstart."""
     egen = tmp_path / "diktera-server.log"
     _motor_utan_konsol(tmp_path, "forsta korningen", egen)
@@ -142,7 +142,7 @@ def test_stor_motorlogg_flyttas_undan(tmp_path: Path) -> None:
 
 
 def test_gammal_text_rensas_ur_motorloggen_vid_start(tmp_path: Path) -> None:
-    """SFLABS-P2-118: text som motorer före 0.6.3 skrev i loggen och reservfilen byts mot antalet tecken när motorn
+    """Text som motorer före 0.6.3 skrev i loggen och reservfilen byts mot antalet tecken när motorn
     startar, och allt annat i filerna står kvar."""
     egen = tmp_path / "diktera-server.log"
     reserv = tmp_path / "diktera-server.1.log"
@@ -163,7 +163,7 @@ def test_gammal_text_rensas_ur_motorloggen_vid_start(tmp_path: Path) -> None:
 
 
 def test_motorn_loggar_inte_dikterad_text(caplog) -> None:
-    """SFLABS-P2-118: en hel diktering genom motorn ger bara tider och längder i loggen, aldrig texten."""
+    """En hel diktering genom motorn ger bara tider och längder i loggen, aldrig texten."""
     import asyncio
     import logging
 
@@ -220,7 +220,7 @@ def test_motorn_loggar_inte_dikterad_text(caplog) -> None:
 
 
 def test_modellen_hamtas_i_fast_version(monkeypatch, tmp_path: Path) -> None:
-    """SFLABS-P3-120: Pianissimo hämtas från en fast commit på Hugging Face, inte den senaste versionen."""
+    """Pianissimo hämtas från en fast commit på Hugging Face, inte den senaste versionen."""
     import re
 
     import huggingface_hub
@@ -247,7 +247,7 @@ def test_modellen_hamtas_i_fast_version(monkeypatch, tmp_path: Path) -> None:
 
 
 def test_motorn_nekar_webbsidor_men_inte_appen(monkeypatch) -> None:
-    """SFLABS-P3-120: en anslutning med Origin-rubrik (en webbsida) nekas med 403; Dikteras app och Anteckna skickar
+    """En anslutning med Origin-rubrik (en webbsida) nekas med 403; Dikteras app och Anteckna skickar
     ingen Origin och kommer in som förut."""
     import argparse
     import asyncio

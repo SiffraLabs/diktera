@@ -12,7 +12,7 @@ namespace DikteraTray
     /// <summary>
     /// Cellen: fönstret är själva brickan, som en ruta ur periodiska systemet. Öppnas med ett klick på ikonen vid
     /// klockan och stängs när man klickar utanför. Måtten är skissens (320 × 364 px vid 100 %). Ordlista och
-    /// Inställningar öppnar inställningsfönstret (riktning B, SFLABS-P2-98).
+    /// Inställningar öppnar inställningsfönstret (riktning B).
     /// </summary>
     internal sealed class Cellen : LagerFonster
     {

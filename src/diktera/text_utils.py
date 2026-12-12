@@ -73,7 +73,7 @@ def near_same_word(a: str, b: str) -> bool:
     return False
 
 
-# ---------- Punkt bara vid längre pauser (SFLABS-P2-102) ----------
+# ---------- Punkt bara vid längre pauser ----------
 #
 # Pianissimo sätter punkt där talet stannar upp en kort stund, också mitt i en mening ("dikterings. appen. som vi
 # byggde"), och modellen har ingen inställning för det. Punkten efter ett ord hålls därför tillbaka tills nästa ord

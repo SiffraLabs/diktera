@@ -35,7 +35,7 @@ namespace DikteraTray
                     bmp.Save(Path.Combine(mapp, $"baren-{l.ToString().ToLower()}-{pct}.png"), ImageFormat.Png);
                     Klocka.Fast = 100;
                 }
-                // Mikrofonens besked i Baren, ett per fel (SFLABS-P2-101)
+                // Mikrofonens besked i Baren, ett per fel
                 foreach (MikFel fel in Enum.GetValues(typeof(MikFel)))
                 {
                     if (fel == MikFel.Ingen) continue;
@@ -46,13 +46,13 @@ namespace DikteraTray
                     bmp.Save(Path.Combine(mapp, $"baren-mik-{fel.ToString().ToLower()}-{pct}.png"), ImageFormat.Png);
                     Klocka.Fast = 100;
                 }
-                // Menyn vid högerklick (SFLABS-P2-101)
+                // Menyn vid högerklick
                 var mikar = new List<(int, string)> { (0, "Mikrofonmatris (Realtek Audio)"), (1, "Jabra Evolve2 65") };
                 var meny = new Menyn(new MenyData("Redo", Utseende.PrickRedo, "F9", mikar, 0, "0.4.1"));
                 foreach (string? over in new[] { null, "mik:1" })
                     using (var b = meny.Skiss(s, over))
                         b.Save(Path.Combine(mapp, $"meny{(over == null ? "" : "-hover")}-{pct}.png"), ImageFormat.Png);
-                // De senaste dikteringarna i menyn (SFLABS-P2-102)
+                // De senaste dikteringarna i menyn
                 var idag = DateTime.Today;
                 var senaste = new List<Diktering>
                 {

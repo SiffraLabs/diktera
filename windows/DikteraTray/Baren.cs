@@ -13,7 +13,7 @@ namespace DikteraTray
 
     /// <summary>
     /// Baren: en kapsel mitt ovanför Aktivitetsfältet som säger vilket läge Diktera är i, utan att man läser
-    /// (riktning B i skisserna, SFLABS-P2-98). Ett läge, en form: vågen när du pratar, en prickad linje när texten
+    /// (riktning B i skisserna). Ett läge, en form: vågen när du pratar, en prickad linje när texten
     /// skrivs, en bock med antal ord när det är klart, en marin kapsel med knappen som löser det när något är fel.
     ///
     /// Samma kapsel byter innehåll i stället för att nya rutor poppar upp: bredden och färgen glider, det gamla

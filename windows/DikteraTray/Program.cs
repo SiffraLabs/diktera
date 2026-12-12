@@ -196,7 +196,7 @@ namespace DikteraTray
         private Omsamplare? _omsamplare;   // laptopmikrofoner som inte tar 16 kHz mono direkt (Mikrofonen.cs)
         private MikBesked _mikBesked;      // senaste felet från mikrofonen, för Baren och mikrofonsidan
         private long _ljudBytes;           // ljud till motorn i den här inspelningen (16 kHz mono), för loggen
-        // Tystnadskollen (SFLABS-P1-109): den starkaste halva biten i inspelningen, i dBFS. Under TystDb har mikrofonen
+        // Tystnadskollen: den starkaste halva biten i inspelningen, i dBFS. Under TystDb har mikrofonen
         // inte gett något som kan vara tal (motorn skriver inget under cirka −50 dBFS), så text som ändå kommer skrivs
         // inte, och en inspelning på minst TystSek som inte gav någon text får beskedet att mikrofonen verkar avstängd.
         private const double TystDb = -55, TystSek = 1.0;
@@ -219,7 +219,7 @@ namespace DikteraTray
         private SynchronizationContext? _uiCtx;
         private Cellen? _cellen;
         private Menyn? _menyn;
-        private readonly Senaste _senaste = new Senaste(); // de senaste dikteringarna i menyn (SFLABS-P2-102)
+        private readonly Senaste _senaste = new Senaste(); // de senaste dikteringarna i menyn
         private List<Diktering> _menySenaste = new List<Diktering>(); // listan som menyn visar just nu
         private Malet? _malet; // appen där markören stod, dit en diktering ur menyn skrivs
         private Baren? _baren;
@@ -233,7 +233,7 @@ namespace DikteraTray
         private readonly bool _visaCellen;
         private readonly string[] _args;
 
-        // --- Lägena (SFLABS-P2-98) ---
+        // --- Lägena ---
         private readonly Ordlista _ordlista;
         private readonly Mikrofonprov _prov = new Mikrofonprov();
         private volatile bool _provOnskas;
@@ -484,7 +484,7 @@ namespace DikteraTray
         }
 
         /// <summary>
-        /// En diktering ur menyn skrivs in igen där markören stod (SFLABS-P2-102): appen tas fram och texten skrivs som
+        /// En diktering ur menyn skrivs in igen där markören stod: appen tas fram och texten skrivs som
         /// en diktering, på en gång. Går det inte att skriva där läggs den i Urklipp och Baren säger det.
         /// </summary>
         private void SkrivIgen(string text)
@@ -616,7 +616,7 @@ namespace DikteraTray
                     WindowStyle = ProcessWindowStyle.Hidden
                 };
                 // Motorns logg bredvid appens egen. Andra som startar samma motor (Anteckna, provkopior) sätter den
-                // inte och skriver då i diktera-server-andra.log, så att den här står kvar (SFLABS-P3-115).
+                // inte och skriver då i diktera-server-andra.log, så att den här står kvar.
                 psi.Environment["DIKTERA_MOTORLOGG"] = Path.Combine(_appDataDir, "diktera-server.log");
                 _serverProcess = Process.Start(psi);
                 Log("[SYS] Startade lokal server: " + serverExe);
@@ -1105,7 +1105,7 @@ namespace DikteraTray
 
         // --- Ny version (GitHubs senaste release) ---
 
-        /// <summary>Hur ofta Diktera ser efter en ny version medan den kör (SFLABS-P2-108): fyra timmar, sex gånger om dygnet.</summary>
+        /// <summary>Hur ofta Diktera ser efter en ny version medan den kör: fyra timmar, sex gånger om dygnet.</summary>
         private static TimeSpan KollaVar => TimeSpan.FromSeconds(
             int.TryParse(Environment.GetEnvironmentVariable("DIKTERA_KOLLA_SEK"), out int sek) && sek > 0 ? sek : 4 * 3600);
         /// <summary>Efter Senare frågar rutan om samma version igen tidigast nästa dag.</summary>
@@ -1607,7 +1607,7 @@ namespace DikteraTray
                             Log($"[TXT] Struken, mikrofonen gav nästan inget ljud ({topp:0} dBFS), {text.Length} tecken");
                         else if (!string.IsNullOrEmpty(text))
                         {
-                            Log($"[TXT] {text.Length} tecken"); // aldrig själva texten i loggen (SFLABS-P2-118)
+                            Log($"[TXT] {text.Length} tecken"); // aldrig själva texten i loggen
                             _utmatning.Lagg(text);
                             _senaste.Lagg(text);
                             RaknaOrd(text);
