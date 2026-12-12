@@ -1,0 +1,3 @@
+# Byggverktyget för diktera självt (pip install -e . i utgivningsbygget), så att bygget inte hämtar en olåst version.
+hatchling
+editables
