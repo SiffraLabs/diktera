@@ -620,11 +620,11 @@ namespace DikteraTray
             {
                 var b = new RectangleF(Px, y, w, 62);
                 Fyll(g, b, 10, Utseende.Korall100);
-                Txt(g, $"Diktera {ny} finns", 600, 13.5f, Utseende.Marin, Px + 16, y + 26);
                 double? upp = _app.Uppdaterar;
+                // Rubriken mitt för knappen; under hämtningen står hur långt den kommit under rubriken
+                Txt(g, $"Diktera {ny} finns", 600, 13.5f, Utseende.Marin, Px + 16, y + (upp == null ? 36 : 26));
                 if (upp == null)
                 {
-                    Txt(g, "Ordlistan och inställningarna följer med.", 400, 12.5f, Utseende.Dampad, Px + 16, y + 44);
                     Knapp(g, "hamta", "Uppdatera", Px + w - 14, y + 15, true, hoger: true);
                 }
                 else

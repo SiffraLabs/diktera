@@ -24,7 +24,9 @@ namespace DikteraTray
         private Lage _lage = Lage.Fraga;
         private bool Besked => _lage != Lage.Fraga;   // ingen knapp, stängs av ett klick (och av sig självt utom Söker)
         private float H => Besked ? HKlar : HFraga + NyttH;
-        private float NyttH => _nyttRader.Count > 0 ? _nyttRader.Count * RadH + 8 : 0;
+        // Raderna om vad som är nytt står mellan rubriken och knapparna (HFraga är kortet med en rad); utan text står
+        // knapparna direkt under rubriken
+        private float NyttH => (_nyttRader.Count - 1) * RadH;
         private readonly System.Windows.Forms.Timer _klarTimer = new System.Windows.Forms.Timer { Interval = 6000 };
         public event Action? Hamta, Senare;
 
@@ -198,12 +200,11 @@ namespace DikteraTray
                 hamta = senare = RectangleF.Empty;
                 return bmp;
             }
-            // Rubriken, vad den nya versionen gör (releasens text) och att ordlistan följer med; knapparna under
+            // Rubriken och vad den nya versionen gör (releasens text); knapparna under
             Utseende.Text(g, $"Diktera {_version} finns", f135, Utseende.Marin, 14, 26);
             for (int i = 0; i < _nyttRader.Count; i++)
                 Utseende.Text(g, _nyttRader[i], f125, Utseende.Marin, 14, 46 + i * RadH);
             float ny = NyttH;
-            Utseende.Text(g, "Ordlistan och inställningarna följer med.", f125, Utseende.Dampad, 14, 45 + ny);
             if (_framsteg is double fr)
             {
                 // Hämtningen: en tunn stapel och procenten; sist "Installerar" medan Diktera stängs och startar om
