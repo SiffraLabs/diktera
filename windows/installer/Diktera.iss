@@ -1,6 +1,6 @@
 ; Inno Setup-skript för Diktera (SiffraLabs). Diktera hette DiktoFlow till och med 0.1.0.
 #define MyAppName "Diktera"
-#define MyAppVersion "0.6.2"
+#define MyAppVersion "0.6.3"
 #define MyAppPublisher "SiffraLabs"
 #define MyAppURL "https://github.com/SiffraLabs/diktera"
 #define MyAppExeName "Diktera.exe"

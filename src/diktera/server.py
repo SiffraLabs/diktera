@@ -3,16 +3,20 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import asyncio
 import json
 import logging
 import os
+import re
 import sys
 import time
 from pathlib import Path
 
 MOTORLOGG = "DIKTERA_MOTORLOGG"  # Dikteras app anger här filen för sin egen motors logg
 MOTORLOGG_MAX = 2_000_000  # byte; en större logg flyttas till <namn>.1.log när motorn startar
+# Rader där motorer före 0.6.3 skrev den dikterade texten: "-> Stream (145ms): 'text'" och "Final (80ms): 'text'"
+_TEXTRAD = re.compile(r"^(.*?(?:-> Stream|Final) \(\d+ms\)): ('.*'|\".*\")(\r?\n?)$")
 
 
 def _motorlogg() -> Path:
@@ -26,10 +30,40 @@ def _motorlogg() -> Path:
     return get_config_dir() / "diktera-server-andra.log"
 
 
+def _tecken(rad_text: str) -> str:
+    try:
+        return f"{len(ast.literal_eval(rad_text))} tecken"
+    except (ValueError, SyntaxError):
+        return "text borttagen"
+
+
+def _rensa_text(fil: Path) -> None:
+    """Motorer före 0.6.3 skrev den dikterade texten i loggen. Står sådana rader kvar i filen byts texten mot antalet
+    tecken, så att bara tider och längder blir kvar. Filen skrivs bara om när något hittats."""
+    try:
+        with open(fil, encoding="utf-8", errors="surrogateescape", newline="") as f:
+            rader = f.readlines()
+    except OSError:
+        return
+    nya = []
+    for rad in rader:
+        if m := _TEXTRAD.match(rad):
+            rad = f"{m.group(1)}: {_tecken(m.group(2))}{m.group(3)}"
+        nya.append(rad)
+    if nya == rader:
+        return
+    try:
+        with open(fil, "w", encoding="utf-8", errors="surrogateescape", newline="") as f:
+            f.writelines(nya)
+    except OSError:
+        pass
+
+
 def _ensure_streams() -> None:
     """Startar appen motorn utan konsol saknas stdout och stderr, och loggen och Hugging Face förloppsmätare får
     motorn att hänga. Då skrivs allt till motorns loggfil (_motorlogg). Filen fylls på, med en rad när motorn startar,
-    så att förra körningens logg finns kvar efter en omstart."""
+    så att förra körningens logg finns kvar efter en omstart. Text som äldre motorer skrev i loggen och dess reservfil
+    tas bort först (_rensa_text)."""
     if sys.stdout is not None and sys.stderr is not None:
         return
     os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
@@ -38,9 +72,12 @@ def _ensure_streams() -> None:
     try:
         fil = _motorlogg()
         fil.parent.mkdir(parents=True, exist_ok=True)
+        reserv = fil.with_name(f"{fil.stem}.1{fil.suffix}")
+        _rensa_text(fil)
+        _rensa_text(reserv)
         try:
             if fil.stat().st_size > MOTORLOGG_MAX:
-                os.replace(fil, fil.with_name(f"{fil.stem}.1{fil.suffix}"))
+                os.replace(fil, reserv)
         except OSError:
             pass  # finns inte än, eller hålls öppen av en annan motor: fyll på ändå
         stream = open(fil, "a", encoding="utf-8", buffering=1)
@@ -166,7 +203,7 @@ async def handle_client(
                 if not active:
                     continue
                 if committed:
-                    log.info("-> Stream (%.0fms): %r", infer_ms, committed)
+                    log.info("-> Stream (%.0fms): %d tecken", infer_ms, len(committed))
                     await websocket.send(json.dumps({"type": "commit", "text": committed}))
                 if tentative:
                     await websocket.send(json.dumps({"type": "partial", "text": tentative}))
@@ -204,7 +241,7 @@ async def handle_client(
                         async with infer_lock:
                             tail, infer_ms = await loop.run_in_executor(None, streamer.finish)
                         if tail:
-                            log.info("Final (%.0fms): %r", infer_ms, tail)
+                            log.info("Final (%.0fms): %d tecken", infer_ms, len(tail))
                             await websocket.send(json.dumps({"type": "commit", "text": tail}))
                         await websocket.send(json.dumps({"type": "done"}))
                         log.info("Inspelning stoppad")

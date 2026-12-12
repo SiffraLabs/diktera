@@ -1604,10 +1604,10 @@ namespace DikteraTray
                         string? text = textProp.GetString();
                         double topp = Volatile.Read(ref _toppNu);
                         if (!string.IsNullOrEmpty(text) && topp < TystDb)
-                            Log($"[TXT] Struken, mikrofonen gav nästan inget ljud ({topp:0} dBFS): {text}");
+                            Log($"[TXT] Struken, mikrofonen gav nästan inget ljud ({topp:0} dBFS), {text.Length} tecken");
                         else if (!string.IsNullOrEmpty(text))
                         {
-                            Log("[TXT] " + text);
+                            Log($"[TXT] {text.Length} tecken"); // aldrig själva texten i loggen (SFLABS-P2-118)
                             _utmatning.Lagg(text);
                             _senaste.Lagg(text);
                             RaknaOrd(text);

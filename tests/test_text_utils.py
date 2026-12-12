@@ -139,3 +139,81 @@ def test_stor_motorlogg_flyttas_undan(tmp_path: Path) -> None:
     _motor_utan_konsol(tmp_path, "ny korning", egen)
     assert "ny korning" in egen.read_text(encoding="utf-8") and "gammal" not in egen.read_text(encoding="utf-8")
     assert (tmp_path / "diktera-server.1.log").read_text(encoding="utf-8").startswith("gammal")
+
+
+def test_gammal_text_rensas_ur_motorloggen_vid_start(tmp_path: Path) -> None:
+    """SFLABS-P2-118: text som motorer före 0.6.3 skrev i loggen och reservfilen byts mot antalet tecken när motorn
+    startar, och allt annat i filerna står kvar."""
+    egen = tmp_path / "diktera-server.log"
+    reserv = tmp_path / "diktera-server.1.log"
+    egen.write_bytes(
+        "00:56:07 [INFO] Inspelning startad\r\n"
+        "00:56:07 [INFO] -> Stream (176ms): 'Hemlig mening'\r\n"
+        "00:56:08 [INFO] Final (80ms): \"det är Samis\"\r\n"
+        "00:56:09 [ERROR] något gick fel\r\n".encode("utf-8")
+    )
+    reserv.write_text("10:00:00 [INFO] -> Stream (9ms): ' annan\\nrad'\n", encoding="utf-8")
+    _motor_utan_konsol(tmp_path, "ny korning", egen)
+    text = egen.read_bytes().decode("utf-8")
+    assert "Hemlig" not in text and "Samis" not in text
+    assert "00:56:07 [INFO] -> Stream (176ms): 13 tecken\r\n" in text
+    assert "00:56:08 [INFO] Final (80ms): 12 tecken\r\n" in text
+    assert "Inspelning startad" in text and "något gick fel" in text and "ny korning" in text
+    assert reserv.read_text(encoding="utf-8") == "10:00:00 [INFO] -> Stream (9ms): 10 tecken\n"
+
+
+def test_motorn_loggar_inte_dikterad_text(caplog) -> None:
+    """SFLABS-P2-118: en hel diktering genom motorn ger bara tider och längder i loggen, aldrig texten."""
+    import asyncio
+    import logging
+
+    import diktera.server as server
+
+    class Strom:
+        def __init__(self) -> None:
+            self.steg = 0
+
+        def reset(self) -> None:
+            pass
+
+        def feed_pcm16(self, data: bytes) -> None:
+            pass
+
+        def step(self):
+            self.steg += 1
+            return ("Hemlig mening" if self.steg == 1 else "", "", 12.0)
+
+        def finish(self):
+            return ("slutet är privat", 8.0)
+
+    class Uttag:
+        remote_address = ("127.0.0.1", 1)
+
+        def __init__(self) -> None:
+            self.skickat: list[dict] = []
+
+        async def send(self, data: str) -> None:
+            self.skickat.append(json.loads(data))
+
+        def __aiter__(self):
+            async def meddelanden():
+                yield json.dumps({"type": "start"})
+                yield b"\0\0" * 1600
+                await asyncio.sleep(0.2)
+                yield json.dumps({"type": "stop"})
+
+            return meddelanden()
+
+    original = server.create_streamer
+    server.create_streamer = lambda *a, **k: Strom()
+    try:
+        uttag = Uttag()
+        with caplog.at_level(logging.INFO, logger="diktera"):
+            asyncio.run(server.handle_client(uttag, model=None, model_id="m", language="sv", chunk_seconds=0.1,
+                                             initial_prompt="", replacements_path=None))
+    finally:
+        server.create_streamer = original
+    assert [m["text"] for m in uttag.skickat if m["type"] == "commit"] == ["Hemlig mening", "slutet är privat"]
+    loggen = caplog.text
+    assert "Hemlig" not in loggen and "privat" not in loggen
+    assert "Stream (12ms): 13 tecken" in loggen and "Final (8ms): 16 tecken" in loggen
