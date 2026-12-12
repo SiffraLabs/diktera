@@ -81,7 +81,7 @@ När det finns en ny version av Diktera på GitHub säger en liten ruta vid kloc
 
 ### Alternativ 2: Kör från källkod (för utvecklare)
 
-Kräver Python 3.11–3.13 (och .NET 8 SDK om du även vill bygga Windows tray-klienten):
+Kräver Python 3.11–3.13 (och .NET 10 SDK, versionen i global.json, om du även vill bygga Windows tray-klienten):
 
 ```bash
 git clone https://github.com/SiffraLabs/diktera.git
