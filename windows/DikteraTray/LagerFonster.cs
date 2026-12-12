@@ -47,6 +47,8 @@ namespace DikteraTray
         [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
         /// <summary>Släpper igenom musen eller inte (Baren tar emot klick bara när den har en knapp).</summary>
+        // Ingen formulärdesigner används; egenskapen sätts bara i koden (WinForms-analysen WFO1000 i .NET 9 och senare).
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public bool KlickaIgenom
         {
             get => _klickaIgenom;

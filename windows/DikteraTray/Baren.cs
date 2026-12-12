@@ -40,6 +40,8 @@ namespace DikteraTray
         public string Hamtat = "";         // "312 av 660 MB"
         public int Ord;
         public string App = "";
+        // Ingen formulärdesigner används; egenskapen sätts bara i koden (WinForms-analysen WFO1000 i .NET 9 och senare).
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
         public MikBesked Besked { get; set; } = new MikBesked(MikFel.IngenMik, 0); // vad som är fel med mikrofonen i läget IngenMik
 
         private BarLage _lage = BarLage.Dold, _forra = BarLage.Dold;
