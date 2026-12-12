@@ -454,7 +454,9 @@ namespace DikteraTray
                         var yta = Screen.PrimaryScreen!.WorkingArea;
                         if (!_menyn.Oppen) VaxlaMenyn(new Point(yta.Right - 60, yta.Bottom + 20));
                         var r = _menyn.Ruta("sen:0");
-                        Log("[PROV] Menyn öppen, målet " + _malet?.Fonster.ToInt64() + (r.HasValue ? $", sen:0 vid {r.Value.X} {r.Value.Y} {r.Value.Width} {r.Value.Height}" : ", ingen rad sen:0"));
+                        var s = _menyn.Ruta("sok");
+                        Log("[PROV] Menyn öppen, målet " + _malet?.Fonster.ToInt64() + (r.HasValue ? $", sen:0 vid {r.Value.X} {r.Value.Y} {r.Value.Width} {r.Value.Height}" : ", ingen rad sen:0")
+                            + (s.HasValue ? $", sok vid {s.Value.X} {s.Value.Y} {s.Value.Width} {s.Value.Height}" : ""));
                     }, null);
             }) { IsBackground = true, Name = "Diktera provmeny" };
             trad.Start();
@@ -479,6 +481,7 @@ namespace DikteraTray
                 case "inst": VisaFonster(Sida.Allmant); break;
                 case "ord": VisaFonster(Sida.Ordlista); break;
                 case "upp": Uppdatera(); break;
+                case "sok": SokNu(); break;
                 case "avsluta": Avsluta(); break;
             }
         }
@@ -858,6 +861,7 @@ namespace DikteraTray
             }
             if (!_isRecording) return;
             _isRecording = false;
+            _slapptNar = DateTime.UtcNow;
             _utmatning.Slapp();
             var nar = DateTime.Now;
             Task.Run(() => Log("[KNAPP] Släppt", nar));
@@ -1026,6 +1030,7 @@ namespace DikteraTray
         /// <summary>Var 0,5 s: hämtas modellen, svarar motorn, och ska Baren säga det?</summary>
         private void KollaLaget()
         {
+            VisaVantandeRuta();
             if (_isConnected)
             {
                 _bortSedan = DateTime.MinValue;
@@ -1105,9 +1110,17 @@ namespace DikteraTray
 
         // --- Ny version (GitHubs senaste release) ---
 
-        /// <summary>Hur ofta Diktera ser efter en ny version medan den kör: fyra timmar, sex gånger om dygnet.</summary>
+        /// <summary>
+        /// Hur ofta Diktera ser efter en ny version medan den kör: varje timme (förut var fjärde). Frågan är en liten
+        /// läsning hos GitHub i bakgrunden; GitHub tillåter 60 i timmen per adress utan inloggning.
+        /// </summary>
         private static TimeSpan KollaVar => TimeSpan.FromSeconds(
-            int.TryParse(Environment.GetEnvironmentVariable("DIKTERA_KOLLA_SEK"), out int sek) && sek > 0 ? sek : 4 * 3600);
+            int.TryParse(Environment.GetEnvironmentVariable("DIKTERA_KOLLA_SEK"), out int sek) && sek > 0 ? sek : 3600);
+        /// <summary>Så länge efter att knappen släppts väntar rutan, så att den inte kommer mitt i en diktering.</summary>
+        private static readonly TimeSpan RutanVantar = TimeSpan.FromSeconds(3);
+        private DateTime _slapptNar = DateTime.MinValue;
+        private bool _rutanVantar;   // en ny version hittades under en diktering: rutan visas när den är klar
+        private int _soker;          // 1 medan Sök efter ny version väntar på GitHub
         /// <summary>Efter Senare frågar rutan om samma version igen tidigast nästa dag.</summary>
         private static readonly TimeSpan FragaIgenEfter = TimeSpan.FromHours(20);
         private readonly SemaphoreSlim _kollaNu = new SemaphoreSlim(0, 1);
@@ -1122,9 +1135,9 @@ namespace DikteraTray
         }
 
         /// <summary>
-        /// Ser efter en ny version 20 s efter start, sedan var fjärde timme och när datorn vaknat. Tiden räknas på
+        /// Ser efter en ny version 20 s efter start, sedan varje timme och när datorn vaknat. Tiden räknas på
         /// klockan, så att en dator som sovit ser efter direkt när den vaknar. Finns en ny version säger rutan vid klockan
-        /// till; ingenting hämtas eller installeras förrän man klickar på Uppdatera.
+        /// till, men aldrig medan man dikterar; ingenting hämtas eller installeras förrän man klickar på Uppdatera.
         /// </summary>
         private async Task KollaVersion()
         {
@@ -1156,40 +1169,112 @@ namespace DikteraTray
             try
             {
                 var r = await Uppdatering.Hamta(Version, _cts.Token);
-                if (r != null && System.Version.TryParse(Version, out var nu) && r.Version > nu)
+                if (ArNyare(r))
                 {
-                    string nyText = r.Version.ToString(3);
-                    Log($"[SYS] Ny version finns: {nyText} (sett efter: {orsak})" + (r.FilUrl != null ? ", installationsfil " + r.FilUrl : ", utan installationsfil"));
-                    _uiCtx?.Post(_ =>
-                    {
-                        _nyVersion = nyText;
-                        _release = r;
-                        if (r.Sida.Length > 0) _nyVersionSida = r.Sida;
-                        _fonster?.Uppdatera();
-                        bool senare = _config.SenareVersion == nyText && DateTime.UtcNow - _config.SenareTid < FragaIgenEfter;
-                        if (!senare && _uppdaterar == null && _notis?.Visar != nyText) _notis?.Visa(nyText);
-                    }, null);
+                    LoggaNy(r!, orsak);
+                    _uiCtx?.Post(_ => NyVersionFunnen(r!, manuell: false), null);
                 }
                 else Log($"[SYS] Ingen ny version (sett efter: {orsak})");
             }
             catch (Exception ex) { Log($"[SYS] Kunde inte se efter ny version ({orsak}): " + ex.Message); }
         }
 
+        private bool ArNyare(Uppdatering.Release? r) => r != null && System.Version.TryParse(Version, out var nu) && r.Version > nu;
+
+        private void LoggaNy(Uppdatering.Release r, string orsak) =>
+            Log($"[SYS] Ny version finns: {r.Version.ToString(3)} (sett efter: {orsak})" + (r.FilUrl != null ? ", installationsfil " + r.FilUrl : ", utan installationsfil")
+                + (r.Nytt != null ? $", nytt: {r.Nytt}" : ", ingen text om vad som är nytt"));
+
         /// <summary>
-        /// Provläget: Local\DikteraProvUppdatera gör samma sak som ett klick på Uppdatera, och Local\DikteraProvVaknade
-        /// samma sak som när datorn vaknar, så att provet (docs/verktyg/diktera-0.6 i siffralabs) inte behöver musen.
+        /// En nyare version finns (i fönstertråden): menyn och Om Diktera får raden Uppdatera, och rutan visas med vad
+        /// versionen gör. Efter Senare frågar den om samma version tidigast nästa dag, utom när man själv sökt.
+        /// Pågår en diktering, eller släpptes knappen nyss, väntar rutan tills dikteringen är klar.
+        /// </summary>
+        private void NyVersionFunnen(Uppdatering.Release r, bool manuell)
+        {
+            string nyText = r.Version.ToString(3);
+            _nyVersion = nyText;
+            _release = r;
+            if (r.Sida.Length > 0) _nyVersionSida = r.Sida;
+            _fonster?.Uppdatera();
+            if (_uppdaterar != null) return;
+            if (manuell) { _notis?.Visa(nyText, r.Nytt); return; }
+            bool senare = _config.SenareVersion == nyText && DateTime.UtcNow - _config.SenareTid < FragaIgenEfter;
+            if (senare || _notis?.Visar == nyText) return;
+            if (Dikterar)
+            {
+                if (!_rutanVantar) Log("[SYS] Rutan väntar tills dikteringen är klar");
+                _rutanVantar = true;
+                return;
+            }
+            _notis?.Visa(nyText, r.Nytt);
+        }
+
+        /// <summary>Knappen är nere, motorn skriver ut det sista eller knappen släpptes för mindre än 3 s sedan.</summary>
+        private bool Dikterar => _isRecording || _skriverUt || DateTime.UtcNow - _slapptNar < RutanVantar;
+
+        /// <summary>Rutan som väntade på en diktering visas när den är klar (KollaLaget, två gånger i sekunden).</summary>
+        private void VisaVantandeRuta()
+        {
+            if (!_rutanVantar || Dikterar) return;
+            _rutanVantar = false;
+            var r = _release;
+            if (r == null || _uppdaterar != null || _notis?.Visar != null || _notis?.Soker == true) return;
+            Log("[SYS] Dikteringen klar, rutan visas");
+            _notis?.Visa(r.Version.ToString(3), r.Nytt);
+        }
+
+        /// <summary>
+        /// Sök efter ny version i menyn: frågar GitHub direkt. Kortet nere till höger säger Söker, sedan antingen
+        /// frågan med Uppdatera och Senare (också efter Senare, eftersom man bett om den) eller att den senaste redan
+        /// finns. Går GitHub inte att nå säger kortet det. Inget hämtas förrän man klickar på Uppdatera.
+        /// </summary>
+        private void SokNu()
+        {
+            if (_uppdaterar != null) { _notis?.Framsteg(_uppdaterar.Value); return; }
+            if (Interlocked.Exchange(ref _soker, 1) == 1) return;
+            _notis?.VisaLage(Notis.Lage.Soker, Version);
+            var klocka = Stopwatch.StartNew();
+            Task.Run(async () =>
+            {
+                Uppdatering.Release? r = null;
+                string? fel = null;
+                try { r = await Uppdatering.Hamta(Version, _cts.Token); }
+                catch (Exception ex) { fel = ex.Message; }
+                // Söker står kvar minst 0,6 s, så att kortet inte blinkar förbi när GitHub svarar fort
+                if (klocka.ElapsedMilliseconds < 600) await Task.Delay(600 - (int)klocka.ElapsedMilliseconds);
+                bool ny = fel == null && ArNyare(r);
+                if (fel != null) Log("[SYS] Kunde inte se efter ny version (menyn): " + fel);
+                else if (ny) LoggaNy(r!, "menyn");
+                else Log($"[SYS] Ingen ny version (sett efter: menyn), {Version} är den senaste");
+                _uiCtx?.Post(_ =>
+                {
+                    Interlocked.Exchange(ref _soker, 0);
+                    if (fel != null || r == null) _notis?.VisaLage(Notis.Lage.Fel, Version);
+                    else if (ny) NyVersionFunnen(r, manuell: true);
+                    else _notis?.VisaLage(Notis.Lage.Senaste, Version);
+                }, null);
+            });
+        }
+
+        /// <summary>
+        /// Provläget: Local\DikteraProvUppdatera gör samma sak som ett klick på Uppdatera, Local\DikteraProvVaknade
+        /// samma sak som när datorn vaknar och Local\DikteraProvSok samma sak som Sök efter ny version i menyn, så att
+        /// provet (docs/verktyg/diktera-0.6 i siffralabs) inte behöver musen.
         /// </summary>
         private void ProvUppdateringen()
         {
             var uppdatera = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DikteraProvUppdatera");
             var vaknade = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DikteraProvVaknade");
+            var sok = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DikteraProvSok");
             new Thread(() =>
             {
-                var h = new WaitHandle[] { uppdatera, vaknade };
+                var h = new WaitHandle[] { uppdatera, vaknade, sok };
                 while (true)
                 {
                     int i = WaitHandle.WaitAny(h);
                     if (i == 0) { Log("[PROV] Uppdatera"); _uiCtx?.Post(_ => Uppdatera(), null); }
+                    else if (i == 2) { Log("[PROV] Sök efter ny version"); _uiCtx?.Post(_ => MenyVal("sok"), null); }
                     else { Log("[PROV] Datorn vaknade"); KollaSnart("datorn vaknade"); }
                 }
             }) { IsBackground = true, Name = "Diktera provuppdatering" }.Start();
@@ -1210,7 +1295,7 @@ namespace DikteraTray
                 return;
             }
             _uppdaterar = 0;
-            _notis?.Framsteg(0);
+            _notis?.Framsteg(0, r.Version.ToString(3), r.Nytt);
             _fonster?.Uppdatera();
             Task.Run(async () =>
             {
@@ -1226,7 +1311,13 @@ namespace DikteraTray
                     {
                         Log($"[UPP] {vald.Version.ToString(3)} har kommit sedan rutan visade {r.Version.ToString(3)}, tar den");
                         r = vald;
-                        _uiCtx?.Post(_ => { _release = vald; _nyVersion = vald.Version.ToString(3); _fonster?.Uppdatera(); }, null);
+                        _uiCtx?.Post(_ =>
+                        {
+                            _release = vald;
+                            _nyVersion = vald.Version.ToString(3);
+                            _notis?.Framsteg(_uppdaterar ?? 0, _nyVersion, vald.Nytt);
+                            _fonster?.Uppdatera();
+                        }, null);
                     }
                     Log("[UPP] Hämtar " + r.FilUrl);
                     double senast = -1;

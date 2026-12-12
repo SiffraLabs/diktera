@@ -22,8 +22,11 @@ namespace DikteraTray
     {
         public const string Adress = "https://api.github.com/repos/SiffraLabs/diktera/releases/latest";
 
-        /// <summary>Det som finns på GitHub: versionen, sidan och installationsfilen (om releasen har en).</summary>
-        public sealed record Release(Version Version, string Sida, string? FilUrl, long Storlek, string? Sha256);
+        /// <summary>
+        /// Det som finns på GitHub: versionen, sidan, installationsfilen (om releasen har en) och meningen om vad
+        /// versionen gör (releasens text, ur NYHETER.md; null för releaser utan text).
+        /// </summary>
+        public sealed record Release(Version Version, string Sida, string? FilUrl, long Storlek, string? Sha256, string? Nytt = null);
 
         public static string KallAdress => Environment.GetEnvironmentVariable("DIKTERA_UPPDATERING_URL") ?? Adress;
 
@@ -59,7 +62,8 @@ namespace DikteraTray
                     break;
                 }
             }
-            return new Release(v, sida, url, storlek, sha);
+            string? nytt = rot.TryGetProperty("body", out var bd) && bd.ValueKind == JsonValueKind.String ? Nyheter.UrRelease(bd.GetString()) : null;
+            return new Release(v, sida, url, storlek, sha, nytt);
         }
 
         /// <summary>

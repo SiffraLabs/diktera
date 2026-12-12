@@ -624,7 +624,7 @@ namespace DikteraTray
                 double? upp = _app.Uppdaterar;
                 if (upp == null)
                 {
-                    Txt(g, "Installeras med ett klick. Ord och inställningar följer med.", 400, 12.5f, Utseende.Dampad, Px + 16, y + 44);
+                    Txt(g, "Ordlistan och inställningarna följer med.", 400, 12.5f, Utseende.Dampad, Px + 16, y + 44);
                     Knapp(g, "hamta", "Uppdatera", Px + w - 14, y + 15, true, hoger: true);
                 }
                 else
@@ -662,6 +662,40 @@ namespace DikteraTray
             Txt(g, "Avsluta Diktera", 600, 13.5f, Utseende.Marin, Px + 16, ay + 28);
             Txt(g, "Ikonen vid klockan försvinner.", 400, 12.5f, Utseende.Dampad, Px + 16, ay + 46);
             Knapp(g, "avsluta", "Avsluta", Px + w - 14, ay + 16, false, hoger: true);
+            RitaNytt(g, ay + 64 + 26 + Rad(3) - Rad(2), w);
+        }
+
+        /// <summary>
+        /// Vad de senaste versionerna gör (NYHETER.md, inbyggd), nyaste först: versionen till vänster och meningen
+        /// bredvid, som en ändringslogg. Högst tre, och bara så många som ryms ovanför fönstrets nederkant.
+        /// </summary>
+        private void RitaNytt(Graphics g, float y, float w)
+        {
+            var lista = Nyheter.Inbyggda;
+            if (lista.Count == 0) return;
+            const float Kol = 52, RadH = 18, Mellan = 10;
+            using var f = F(400, 12.5f);
+            float tx = Px + 16 + Kol, tb = w - 32 - Kol, botten = Hh - 20;
+            var rader = new List<(Nyhet N, List<string> R)>();
+            float h = 0;
+            foreach (var n in lista)
+            {
+                if (rader.Count == Nyheter.Antal) break;
+                var r = Utseende.Radbryt(g, n.Text, f, tb);
+                float nh = (rader.Count > 0 ? Mellan : 0) + r.Count * RadH;
+                if (y + 22 + h + nh > botten) break;
+                rader.Add((n, r));
+                h += nh;
+            }
+            if (rader.Count == 0) return;
+            Txt(g, "Nytt", 600, 11.5f, Utseende.Svag, Px + 16, y);
+            float ry = y + 22;
+            foreach (var (n, r) in rader)
+            {
+                Txt(g, n.Version, 600, 12.5f, Utseende.Marin, Px + 16, ry);
+                for (int i = 0; i < r.Count; i++) Utseende.Text(g, r[i], f, Utseende.Dampad, tx, ry + i * RadH);
+                ry += r.Count * RadH + Mellan;
+            }
         }
 
         // ---------- Klick ----------

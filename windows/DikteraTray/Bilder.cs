@@ -49,9 +49,9 @@ namespace DikteraTray
                 // Menyn vid högerklick
                 var mikar = new List<(int, string)> { (0, "Mikrofonmatris (Realtek Audio)"), (1, "Jabra Evolve2 65") };
                 var meny = new Menyn(new MenyData("Redo", Utseende.PrickRedo, "F9", mikar, 0, "0.4.1"));
-                foreach (string? over in new[] { null, "mik:1" })
+                foreach (string? over in new[] { null, "mik:1", "sok" })
                     using (var b = meny.Skiss(s, over))
-                        b.Save(Path.Combine(mapp, $"meny{(over == null ? "" : "-hover")}-{pct}.png"), ImageFormat.Png);
+                        b.Save(Path.Combine(mapp, $"meny{(over == null ? "" : over == "sok" ? "-sok" : "-hover")}-{pct}.png"), ImageFormat.Png);
                 // De senaste dikteringarna i menyn
                 var idag = DateTime.Today;
                 var senaste = new List<Diktering>
@@ -73,6 +73,18 @@ namespace DikteraTray
                 using (var n = notis.RitaBild(s, out _, out _)) n.Save(Path.Combine(mapp, $"ny-version-hamtar-{pct}.png"), ImageFormat.Png);
                 Klocka.Fast = 100; notis.VisaKlar("0.6.1"); Klocka.Fast = 200;
                 using (var n = notis.RitaBild(s, out _, out _)) n.Save(Path.Combine(mapp, $"ny-version-klar-{pct}.png"), ImageFormat.Png);
+                // Rutan med vad den nya versionen gör, och Sök efter ny version: söker, senaste, fel
+                string nytt = Nyheter.Inbyggda.Count > 0 ? Nyheter.Inbyggda[0].Text : "Sök efter ny version i menyn.";
+                Klocka.Fast = 100; notis.Visa("0.6.7", nytt); Klocka.Fast = 200;
+                using (var n = notis.RitaBild(s, out _, out _)) n.Save(Path.Combine(mapp, $"ny-version-nytt-{pct}.png"), ImageFormat.Png);
+                Klocka.Fast = 100; notis.Framsteg(0.43); Klocka.Fast = 200;
+                using (var n = notis.RitaBild(s, out _, out _)) n.Save(Path.Combine(mapp, $"ny-version-nytt-hamtar-{pct}.png"), ImageFormat.Png);
+                foreach (var lage in new[] { Notis.Lage.Soker, Notis.Lage.Senaste, Notis.Lage.Fel })
+                {
+                    Klocka.Fast = 100; notis.Stang(); notis.VisaLage(lage, "0.6.7"); Klocka.Fast = 200;
+                    using var n = notis.RitaBild(s, out _, out _);
+                    n.Save(Path.Combine(mapp, $"sok-{lage.ToString().ToLower()}-{pct}.png"), ImageFormat.Png);
+                }
                 Klocka.Fast = 100;
                 var f = new Fonstret(app) { Film = true };
                 foreach (Sida sida in Enum.GetValues(typeof(Sida)))
@@ -83,6 +95,11 @@ namespace DikteraTray
                     using var b = f.RitaBild(s);
                     b.Save(Path.Combine(mapp, $"installningar-{sida.ToString().ToLower()}-{pct}.png"), ImageFormat.Png);
                 }
+                // Om Diktera när en ny version finns: rutan överst, listan kortas så att den ryms
+                app.Ny = "0.6.8";
+                Klocka.Fast = 100; f.FilmVisa(Sida.Om); Klocka.Fast = 200;
+                using (var b = f.RitaBild(s)) b.Save(Path.Combine(mapp, $"installningar-om-ny-{pct}.png"), ImageFormat.Png);
+                app.Ny = null;
                 var v = new Valkommen(app) { Film = true };
                 for (int steg = 0; steg < 3; steg++)
                 {
@@ -448,7 +465,8 @@ namespace DikteraTray
         public string Status => ArRedo ? "Redo" : "Laddar";
         public Color StatusFarg => ArRedo ? Utseende.PrickRedo : Utseende.PrickLaddar;
         public string Version => "0.3.0";
-        public string? NyVersion => null;
+        public string? Ny;
+        public string? NyVersion => Ny;
         public void HamtaNyVersion() { }
         public double? Uppdaterar => null;
         public void StartaOmMotorn() { }

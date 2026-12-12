@@ -136,6 +136,21 @@ namespace DikteraTray
             return "…";
         }
 
+        /// <summary>Bryter texten i rader som ryms i maxBredd, ord för ord.</summary>
+        public static List<string> Radbryt(Graphics g, string text, Font f, float maxBredd)
+        {
+            var rader = new List<string>();
+            string rad = "";
+            foreach (string ord in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string prov = rad.Length == 0 ? ord : rad + " " + ord;
+                if (rad.Length > 0 && Bredd(g, prov, f) > maxBredd) { rader.Add(rad); rad = ord; }
+                else rad = prov;
+            }
+            if (rad.Length > 0) rader.Add(rad);
+            return rader;
+        }
+
         public static GraphicsPath Rundad(RectangleF r, float radie)
         {
             float d = Math.Min(radie * 2, Math.Min(r.Width, r.Height));
@@ -180,6 +195,11 @@ namespace DikteraTray
                     g.DrawLine(p, 12, 4, 12, 15);
                     g.DrawLines(p, new[] { new PointF(7, 10.5f), new PointF(12, 15.5f), new PointF(17, 10.5f) });
                     g.DrawLine(p, 5.5f, 20, 18.5f, 20);
+                    break;
+                case "sok":
+                    // Sök efter ny version: en pil runt, som Windows Uppdatering
+                    g.DrawArc(p, 4, 4, 16, 16, 0, 312);
+                    g.DrawLines(p, new[] { new PointF(19.5f, 3.5f), new PointF(19.5f, 8), new PointF(15, 8) });
                     break;
                 case "hoger":
                     g.DrawLines(p, new[] { new PointF(9.5f, 6), new PointF(15.5f, 12), new PointF(9.5f, 18) });

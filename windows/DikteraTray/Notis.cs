@@ -8,18 +8,28 @@ namespace DikteraTray
 {
     /// <summary>
     /// Rutan om en ny version: ett vitt kort nere till höger (riktning B). Glider upp 14 px och tonas in på 0,4 s;
-    /// Senare för den samma väg ner. Tar aldrig fokus från det man skriver i. Efter uppdateringen visar den nya
-    /// versionen samma kort, lägre och utan knappar, med beskedet att den är installerad.
+    /// Senare för den samma väg ner. Tar aldrig fokus från det man skriver i. Har releasen en text om vad som är nytt
+    /// står den under rubriken. Efter uppdateringen visar den nya versionen samma kort, lägre och utan knappar, med
+    /// beskedet att den är installerad. Sök efter ny version i menyn använder samma kort: Söker medan GitHub
+    /// tillfrågas, sedan antingen frågan om att uppdatera eller beskedet att den senaste redan finns (eller att
+    /// GitHub inte gick att nå), som stängs av sig självt efter 6 s.
     /// </summary>
     internal sealed class Notis : LagerFonster
     {
-        private const float B = 290, HFraga = 112, HKlar = 62, Marg = 30, Glid = 14;
-        private float H => _klar ? HKlar : HFraga;
-        private bool _klar;            // beskedet efter uppdateringen: ingen knapp, stängs av sig självt
+        private const float B = 290, HFraga = 112, HKlar = 62, Marg = 30, Glid = 14, RadH = 18;
+
+        /// <summary>Vad kortet säger: frågan om att uppdatera, eller ett besked utan knappar.</summary>
+        public enum Lage { Fraga, Klar, Soker, Senaste, Fel }
+
+        private Lage _lage = Lage.Fraga;
+        private bool Besked => _lage != Lage.Fraga;   // ingen knapp, stängs av ett klick (och av sig självt utom Söker)
+        private float H => Besked ? HKlar : HFraga + NyttH;
+        private float NyttH => _nyttRader.Count > 0 ? _nyttRader.Count * RadH + 8 : 0;
         private readonly System.Windows.Forms.Timer _klarTimer = new System.Windows.Forms.Timer { Interval = 6000 };
         public event Action? Hamta, Senare;
 
         private string _version = "";
+        private List<string> _nyttRader = new List<string>(); // vad den nya versionen gör, i rader
         private double? _framsteg;     // satt efter klick på Uppdatera: hämtningen 0–1, 1 = installerar
         private readonly Varde _in = new Varde(0);
         private readonly Lagen _l = new Lagen();
@@ -43,7 +53,7 @@ namespace DikteraTray
                 string? id = _over;
                 if (id != null) _l.Till("t:" + id, 0);
                 _takt.Starta();
-                if (_klar && e.Button == MouseButtons.Left) { _klarTimer.Stop(); Stang(); return; }
+                if (Besked && e.Button == MouseButtons.Left) { _klarTimer.Stop(); Stang(); return; }
                 if (e.Button != MouseButtons.Left || id == null) return;
                 if (_framsteg != null) return;
                 if (id == "hamta") { Hamta?.Invoke(); return; }
@@ -65,41 +75,70 @@ namespace DikteraTray
         }
 
         /// <summary>Versionen som rutan visar just nu (frågan om att uppdatera), null när den är stängd.</summary>
-        public string? Visar => _in.Mal == 1 && !_klar && _framsteg == null ? _version : null;
+        public string? Visar => _in.Mal == 1 && _lage == Lage.Fraga && _framsteg == null ? _version : null;
 
-        public void Visa(string version)
+        /// <summary>Kortet är framme och säger Söker (Sök efter ny version i menyn väntar på GitHub).</summary>
+        public bool Soker => _in.Mal == 1 && _lage == Lage.Soker;
+
+        /// <summary>Frågan om att uppdatera till version, med meningen om vad den gör om releasen har en.</summary>
+        public void Visa(string version, string? nytt = null)
         {
-            _version = version;
-            _framsteg = null;
-            _klar = false;
-            _klarTimer.Stop();
-            _skarm = Screen.FromPoint(Cursor.Position);
-            _skala = Skarmar.Skala(_skarm);
-            _in.Satt(0);
-            _in.Till(1, Rorelse.Lugn);
-            _takt.Starta();
+            _nyttRader = Radbryt(nytt);
+            VisaLage(Lage.Fraga, version);
         }
 
         /// <summary>Den nya versionen kör: kortet säger att den är installerad och stängs efter 6 s eller ett klick.</summary>
-        public void VisaKlar(string version)
+        public void VisaKlar(string version) => VisaLage(Lage.Klar, version);
+
+        /// <summary>
+        /// Sök efter ny version: Söker medan GitHub tillfrågas (version är den installerade), sedan Senaste eller Fel,
+        /// eller Visa med frågan. Ett kort som redan är framme byter text utan att glida in igen.
+        /// </summary>
+        public void VisaLage(Lage lage, string version)
         {
+            bool framme = Visible && _in.Mal == 1;
             _version = version;
             _framsteg = null;
-            _klar = true;
+            _lage = lage;
             SattOver(null);
-            _skarm = Screen.FromPoint(Cursor.Position);
-            _skala = Skarmar.Skala(_skarm);
-            _in.Satt(0);
-            _in.Till(1, Rorelse.Lugn);
-            _takt.Starta();
             _klarTimer.Stop();
-            _klarTimer.Start();
+            if (!framme)
+            {
+                _skarm = Screen.FromPoint(Cursor.Position);
+                _skala = Skarmar.Skala(_skarm);
+                _in.Satt(0);
+                _in.Till(1, Rorelse.Lugn);
+            }
+            _takt.Starta();
+            if (lage is Lage.Klar or Lage.Senaste or Lage.Fel) _klarTimer.Start();
         }
 
-        /// <summary>Uppdateringen pågår: knapparna byts mot hur långt hämtningen kommit.</summary>
-        public void Framsteg(double p)
+        /// <summary>Meningen i rader som ryms i kortet (högst tre; resten kortas med …).</summary>
+        private static List<string> Radbryt(string? text)
         {
+            if (string.IsNullOrWhiteSpace(text)) return new List<string>();
+            using var bmp = new Bitmap(1, 1);
+            using var g = Utseende.Rityta(bmp);
+            using var f = Utseende.Typsnitt(400, 12.5f);
+            var rader = Utseende.Radbryt(g, text, f, B - 28);
+            if (rader.Count > 3)
+            {
+                rader[2] = Utseende.Kapa(g, rader[2] + " " + rader[3], f, B - 28);
+                rader.RemoveRange(3, rader.Count - 3);
+            }
+            return rader;
+        }
+
+        /// <summary>
+        /// Uppdateringen pågår: knapparna byts mot hur långt hämtningen kommit. Med version (klicket på Uppdatera i menyn
+        /// eller under Om Diktera) visar kortet den versionen och vad den gör, vad kortet än sade senast.
+        /// </summary>
+        public void Framsteg(double p, string? version = null, string? nytt = null)
+        {
+            if (version != null) { _version = version; _nyttRader = Radbryt(nytt); }
             _framsteg = p;
+            _lage = Lage.Fraga;
+            _klarTimer.Stop();
             SattOver(null);
             if (!Visible) { _skarm = Screen.FromPoint(Cursor.Position); _skala = Skarmar.Skala(_skarm); _in.Satt(0); _in.Till(1, Rorelse.Lugn); }
             _takt.Starta();
@@ -145,30 +184,41 @@ namespace DikteraTray
             using var f125 = Utseende.Typsnitt(400, 12.5f);
             using var f13 = Utseende.Typsnitt(600, 13);
             RectangleF Px(RectangleF r) => new RectangleF((r.X + Marg) * s, (r.Y + Marg + glid) * s, r.Width * s, r.Height * s);
-            if (_klar)
+            if (Besked)
             {
-                Utseende.Text(g, $"Diktera {_version} är installerad", f135, Utseende.Marin, 14, 26);
-                Utseende.Text(g, "Ordlistan och inställningarna följde med.", f125, Utseende.Dampad, 14, 45);
+                var (rubrik, rad) = _lage switch
+                {
+                    Lage.Soker => ("Söker efter ny version …", $"Du har Diktera {_version}."),
+                    Lage.Senaste => ("Du har den senaste versionen", $"Diktera {_version} är den nyaste som finns."),
+                    Lage.Fel => ("Kunde inte söka efter ny version", "Ingen kontakt med GitHub just nu."),
+                    _ => ($"Diktera {_version} är installerad", "Ordlistan och inställningarna följde med."),
+                };
+                Utseende.Text(g, rubrik, f135, Utseende.Marin, 14, 26);
+                Utseende.Text(g, rad, f125, Utseende.Dampad, 14, 45);
                 hamta = senare = RectangleF.Empty;
                 return bmp;
             }
+            // Rubriken, vad den nya versionen gör (releasens text) och att ordlistan följer med; knapparna under
             Utseende.Text(g, $"Diktera {_version} finns", f135, Utseende.Marin, 14, 26);
-            Utseende.Text(g, "Ordlistan och inställningarna följer med.", f125, Utseende.Dampad, 14, 45);
+            for (int i = 0; i < _nyttRader.Count; i++)
+                Utseende.Text(g, _nyttRader[i], f125, Utseende.Marin, 14, 46 + i * RadH);
+            float ny = NyttH;
+            Utseende.Text(g, "Ordlistan och inställningarna följer med.", f125, Utseende.Dampad, 14, 45 + ny);
             if (_framsteg is double fr)
             {
                 // Hämtningen: en tunn stapel och procenten; sist "Installerar" medan Diktera stängs och startar om
                 string t = fr >= 1 ? "Installerar, Diktera startar om" : $"Hämtar {(int)Math.Round(fr * 100)} %";
-                Utseende.Text(g, t, f13, Utseende.Marin, 14, 84);
-                using (var v = Utseende.Rundad(new RectangleF(14, 66, B - 28, 4), 2))
+                Utseende.Text(g, t, f13, Utseende.Marin, 14, 84 + ny);
+                using (var v = Utseende.Rundad(new RectangleF(14, 66 + ny, B - 28, 4), 2))
                 using (var pe = new SolidBrush(Utseende.Korall100)) g.FillPath(pe, v);
-                using (var v = Utseende.Rundad(new RectangleF(14, 66, Math.Max(4, (B - 28) * (float)fr), 4), 2))
+                using (var v = Utseende.Rundad(new RectangleF(14, 66 + ny, Math.Max(4, (B - 28) * (float)fr), 4), 2))
                 using (var pe = new SolidBrush(Utseende.Marin)) g.FillPath(pe, v);
                 hamta = senare = RectangleF.Empty;
                 return bmp;
             }
             float hb = Utseende.Bredd(g, "Uppdatera", f13) + 28, sb = Utseende.Bredd(g, "Senare", f13) + 28;
-            var rh = new RectangleF(14, 64, hb, 32);
-            var rs = new RectangleF(14 + hb + 8, 64, sb, 32);
+            var rh = new RectangleF(14, 64 + ny, hb, 32);
+            var rs = new RectangleF(14 + hb + 8, 64 + ny, sb, 32);
             float hh = _l.Av("h:hamta"), th = _l.Av("t:hamta"), hs = _l.Av("h:senare"), ts = _l.Av("t:senare");
             using (var v = Utseende.Rundad(rh, 9))
             using (var pe = new SolidBrush(Rorelse.Blanda(Rorelse.Blanda(Utseende.Marin, Utseende.MarinHover, hh), Utseende.MarinTryck, th)))

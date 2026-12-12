@@ -18,6 +18,7 @@ namespace DikteraTray
     /// rader på 34 px, korallton under musen. Mikrofonerna står direkt i menyn med bock vid den valda, så att ett klick
     /// byter (skiss B). Under läget står de senaste dikteringarna, nyaste först med tiden dämpad
     /// till höger som i Windows Urklippshistorik (Win+V); ett klick skriver in den igen där markören står.
+    /// Sök efter ny version står alltid längst ner, ovanför Avsluta, som Check for Updates i VS Code och Sparkle.
     /// Gruppen syns först när något dikterats. Öppnas vid musen ovanför Aktivitetsfältet, glider upp 6 px och tonas in
     /// på 0,2 s; stängs när man klickar utanför, väljer något eller trycker Esc.
     /// </summary>
@@ -166,6 +167,7 @@ namespace DikteraTray
             Lagg(Typ.Rad, RadH, "ord", "Ordlista", "bok");
             Lagg(Typ.Delare, 13);
             if (_d.NyVersion != null) Lagg(Typ.Rad, RadH, "upp", "Uppdatera till " + _d.NyVersion, "ner", tonad: true);
+            Lagg(Typ.Rad, RadH, "sok", "Sök efter ny version", "sok");
             Lagg(Typ.Rad, RadH, "avsluta", "Avsluta Diktera", "av");
             y += Pad;
             d.Add(new Del(Typ.Delare, y, 0, "slut"));

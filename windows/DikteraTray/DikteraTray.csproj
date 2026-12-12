@@ -10,7 +10,7 @@
     <Product>Diktera</Product>
     <Company>SiffraLabs</Company>
     <Description>Gratis, lokal diktering på svenska för Windows (100 % offline).</Description>
-    <Version>0.6.6</Version>
+    <Version>0.6.7</Version>
     <ApplicationIcon>Resurser\diktera.ico</ApplicationIcon>
     <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
@@ -26,6 +26,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Resurser\*.ttf;Resurser\*.ico" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\NYHETER.md" LogicalName="NYHETER.md" />
     <None Include="Resurser\OFL.txt" />
   </ItemGroup>
 </Project>
