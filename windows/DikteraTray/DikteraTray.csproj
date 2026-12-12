@@ -19,6 +19,10 @@
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <!-- Paketen (också de som SDK:n lägger till själv) står med version och hash i packages.lock.json.
+         På GitHub får återställningen inte avvika från låsfilen. -->
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(GITHUB_ACTIONS)' == 'true'">true</RestoreLockedMode>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Resurser\*.ttf;Resurser\*.ico" LogicalName="%(Filename)%(Extension)" />

@@ -1,0 +1,11 @@
+# Byggmodulerna i .github/workflows är fästa på en commit-SHA. Dependabot ser varje vecka om någon av dem har en ny
+# version (också säkerhetsrättelser) och öppnar då en pull request med den nya SHA:n och versionen som kommentar.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      byggmoduler:
+        patterns: ["*"]
