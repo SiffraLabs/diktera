@@ -9,20 +9,45 @@ import logging
 import os
 import sys
 import time
+from pathlib import Path
+
+MOTORLOGG = "DIKTERA_MOTORLOGG"  # Dikteras app anger här filen för sin egen motors logg
+MOTORLOGG_MAX = 2_000_000  # byte; en större logg flyttas till <namn>.1.log när motorn startar
+
+
+def _motorlogg() -> Path:
+    """Dikteras app sätter DIKTERA_MOTORLOGG när den startar sin motor (diktera-server.log bredvid inställningarna). En
+    motor som startas av något annat (Anteckna, en provkopia, för hand) skriver i diktera-server-andra.log, så att den
+    inte skriver över Dikteras egen motors logg."""
+    from .paths import get_config_dir
+
+    if egen := os.environ.get(MOTORLOGG):
+        return Path(egen)
+    return get_config_dir() / "diktera-server-andra.log"
 
 
 def _ensure_streams() -> None:
     """Startar appen motorn utan konsol saknas stdout och stderr, och loggen och Hugging Face förloppsmätare får
-    motorn att hänga. Då skrivs allt till diktera-server.log bredvid inställningarna."""
+    motorn att hänga. Då skrivs allt till motorns loggfil (_motorlogg). Filen fylls på, med en rad när motorn startar,
+    så att förra körningens logg finns kvar efter en omstart."""
     if sys.stdout is not None and sys.stderr is not None:
         return
     os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
-    from .paths import get_config_dir
+    from . import __version__
 
     try:
-        log_dir = get_config_dir()
-        log_dir.mkdir(parents=True, exist_ok=True)
-        stream = open(log_dir / "diktera-server.log", "w", encoding="utf-8", buffering=1)
+        fil = _motorlogg()
+        fil.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            if fil.stat().st_size > MOTORLOGG_MAX:
+                os.replace(fil, fil.with_name(f"{fil.stem}.1{fil.suffix}"))
+        except OSError:
+            pass  # finns inte än, eller hålls öppen av en annan motor: fyll på ändå
+        stream = open(fil, "a", encoding="utf-8", buffering=1)
+        stream.write(
+            f"\n==== {time.strftime('%Y-%m-%d %H:%M:%S')} Diktera {__version__} startad, pid {os.getpid()}: "
+            f"{' '.join(sys.argv[1:]) or '(utan argument)'} ====\n"
+        )
     except OSError:
         stream = open(os.devnull, "w", encoding="utf-8")
     if sys.stdout is None:

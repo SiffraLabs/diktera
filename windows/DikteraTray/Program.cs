@@ -615,6 +615,9 @@ namespace DikteraTray
                     CreateNoWindow = true,
                     WindowStyle = ProcessWindowStyle.Hidden
                 };
+                // Motorns logg bredvid appens egen. Andra som startar samma motor (Anteckna, provkopior) sätter den
+                // inte och skriver då i diktera-server-andra.log, så att den här står kvar (SFLABS-P3-115).
+                psi.Environment["DIKTERA_MOTORLOGG"] = Path.Combine(_appDataDir, "diktera-server.log");
                 _serverProcess = Process.Start(psi);
                 Log("[SYS] Startade lokal server: " + serverExe);
             }

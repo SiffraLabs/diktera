@@ -89,17 +89,53 @@ def test_legacy_model_folder_is_adopted(tmp_path: Path) -> None:
     assert (old / "x").is_dir()
 
 
-def test_server_without_console_logs_to_file(tmp_path: Path) -> None:
-    """Appen startar motorn dold, utan stdout och stderr; motorn ska då skriva loggen till en fil i stället för att hänga."""
+def _motor_utan_konsol(cfg: Path, rad: str, motorlogg: Path | None = None, *argv: str) -> None:
+    """Startar motorn som appen gör, dold och utan stdout och stderr, och skriver en rad i loggen."""
     import os
     import subprocess
     import sys
 
     kod = (
-        "import sys; sys.stdout = None; sys.stderr = None\n"
+        f"import sys; sys.stdout = None; sys.stderr = None; sys.argv[1:] = {list(argv)!r}\n"
         "import diktera.server as s, logging\n"
-        "logging.getLogger('diktera').info('hej fran motorn')\n"
+        f"logging.getLogger('diktera').info({rad!r})\n"
     )
-    env = dict(os.environ, DIKTERA_CONFIG_DIR=str(tmp_path), PYTHONPATH=os.pathsep.join(sys.path))
+    env = dict(os.environ, DIKTERA_CONFIG_DIR=str(cfg), PYTHONPATH=os.pathsep.join(sys.path))
+    env.pop("DIKTERA_MOTORLOGG", None)
+    if motorlogg is not None:
+        env["DIKTERA_MOTORLOGG"] = str(motorlogg)
     subprocess.run([sys.executable, "-c", kod], env=env, check=True, timeout=60)
-    assert "hej fran motorn" in (tmp_path / "diktera-server.log").read_text(encoding="utf-8")
+
+
+def test_server_without_console_logs_to_file(tmp_path: Path) -> None:
+    """Appen startar motorn dold, utan stdout och stderr; motorn ska då skriva loggen till en fil i stället för att hänga."""
+    egen = tmp_path / "diktera-server.log"
+    _motor_utan_konsol(tmp_path, "hej fran motorn", egen, "--port", "8775")
+    text = egen.read_text(encoding="utf-8")
+    assert "hej fran motorn" in text
+    assert "startad, pid" in text and "--port 8775" in text
+
+
+def test_andra_motorer_skriver_inte_over_dikteras_logg(tmp_path: Path) -> None:
+    """SFLABS-P3-115: en motor som inte startas av Dikteras app (Anteckna, en provkopia) rör inte Dikteras motorlogg, och
+    Dikteras egen motor behåller sin logg över en omstart."""
+    egen = tmp_path / "diktera-server.log"
+    _motor_utan_konsol(tmp_path, "forsta korningen", egen)
+    _motor_utan_konsol(tmp_path, "anteckna", None, "--port", "51234")
+    assert "anteckna" not in egen.read_text(encoding="utf-8")
+    assert "anteckna" in (tmp_path / "diktera-server-andra.log").read_text(encoding="utf-8")
+    _motor_utan_konsol(tmp_path, "efter omstarten", egen)
+    text = egen.read_text(encoding="utf-8")
+    assert text.index("forsta korningen") < text.index("efter omstarten")
+    assert text.count("startad, pid") == 2
+
+
+def test_stor_motorlogg_flyttas_undan(tmp_path: Path) -> None:
+    """En logg över taket flyttas till diktera-server.1.log när motorn startar, så att filen inte växer utan slut."""
+    from diktera.server import MOTORLOGG_MAX
+
+    egen = tmp_path / "diktera-server.log"
+    egen.write_text("gammal\n" + "x" * MOTORLOGG_MAX, encoding="utf-8")
+    _motor_utan_konsol(tmp_path, "ny korning", egen)
+    assert "ny korning" in egen.read_text(encoding="utf-8") and "gammal" not in egen.read_text(encoding="utf-8")
+    assert (tmp_path / "diktera-server.1.log").read_text(encoding="utf-8").startswith("gammal")
