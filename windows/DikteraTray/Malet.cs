@@ -6,7 +6,7 @@ using System.Text;
 namespace DikteraTray
 {
     /// <summary>
-    /// Fönstret där markören senast stod i en vanlig app (SFLABS-P2-102). När man klickar på ikonen vid klockan blir
+    /// Fönstret där markören senast stod i en vanlig app. När man klickar på ikonen vid klockan blir
     /// Aktivitetsfältet och sedan menyn förgrund, så Windows egen förgrund pekar inte längre på appen man skrev i.
     /// Windows meddelar varje byte av förgrund (SetWinEventHook); Aktivitetsfältet, Start och Dikteras egna fönster
     /// räknas inte. Windows meddelar inte alla byten (i provet kom inget när man klickade i ett annat programs fönster),

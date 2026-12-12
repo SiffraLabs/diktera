@@ -5,9 +5,9 @@ using Microsoft.Win32;
 
 namespace DikteraTray
 {
-    /// <summary>Varför mikrofonen inte gick att öppna. Varje fel har ett eget besked i Baren (SFLABS-P2-101).</summary>
+    /// <summary>Varför mikrofonen inte gick att öppna. Varje fel har ett eget besked i Baren.</summary>
     /// Tystad: avstängd i Windows (mute, ofta mikrofontangenten). Tyst: inspelningen gav ingen text och nästan inget ljud,
-    /// som när en mute-knapp på headsetet är på, vilket Windows inte vet om (SFLABS-P1-109).
+    /// som när en mute-knapp på headsetet är på, vilket Windows inte vet om.
     internal enum MikFel { Ingen, IngenMik, Sekretess, Upptagen, Saknas, Format, Annat, Tystad, Tyst }
 
     /// <summary>Beskedet i Baren: rubriken, den lilla texten efter och knappen som löser det.</summary>

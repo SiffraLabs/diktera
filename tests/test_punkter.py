@@ -1,4 +1,4 @@
-"""Punkt bara vid längre pauser (SFLABS-P2-102)."""
+"""Punkt bara vid längre pauser."""
 
 from __future__ import annotations
 

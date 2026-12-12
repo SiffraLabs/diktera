@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 namespace DikteraTray
 {
     /// <summary>
-    /// Windows eget mute-läge för mikrofonen (Core Audio, IAudioEndpointVolume), SFLABS-P1-109. En mikrofon som är
+    /// Windows eget mute-läge för mikrofonen (Core Audio, IAudioEndpointVolume). En mikrofon som är
     /// avstängd i Windows ger bara tystnad till appar; Diktera läser läget när knappen trycks och säger det i Baren
     /// i stället för att spela in, och får besked från Windows när läget ändras.
     /// waveIn-enhetens nummer görs om till Windows id för mikrofonen med DRV_QUERYFUNCTIONINSTANCEID; standard-

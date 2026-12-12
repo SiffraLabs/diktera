@@ -25,7 +25,7 @@ from .text_utils import (
 
 DEFAULT_PIANISSIMO_MODEL = "KlangAI/pianissimo-sv-onnx"
 # Modellen hämtas i en fast version (commit på Hugging Face, 2026-10-01), inte den senaste: en ändring i förrådet når
-# ingen förrän vi bytt hashen här och provat den nya versionen (SFLABS-P3-120).
+# ingen förrän vi bytt hashen här och provat den nya versionen.
 DEFAULT_PIANISSIMO_REVISION = "63730c6021234f26b9bbae9a07a04fec39e7a52e"
 
 

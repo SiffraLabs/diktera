@@ -1,6 +1,6 @@
 [project]
 name = "diktera"
-version = "0.6.4"
+version = "0.6.5"
 description = "Lokal, blixtsnabb live-diktering på svenska för Windows – driven av Klang Pianissimo-sv (CPU, 0 MB VRAM, 100 % offline)."
 readme = "README.md"
 license = { text = "MIT" }
@@ -31,7 +31,6 @@ dependencies = [
 [project.optional-dependencies]
 gpu = [
     "faster-whisper>=1.1.0",
-    "ctranslate2>=4.6.0",
     "onnxruntime-gpu>=1.20.0",
 ]
 dev = [

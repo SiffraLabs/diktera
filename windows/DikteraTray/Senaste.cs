@@ -19,7 +19,7 @@ namespace DikteraTray
     }
 
     /// <summary>
-    /// De senaste dikteringarna, för menyn vid klockan (SFLABS-P2-102): hamnade en diktering fel efter ett missklick
+    /// De senaste dikteringarna, för menyn vid klockan: hamnade en diktering fel efter ett missklick
     /// skrivs den in igen med ett klick. Motorns delar samlas tills den säger att inspelningen är klar. Listan finns
     /// bara medan Diktera körs och sparas aldrig på disken. Ren logik utan Windows, så att den går att prova var som helst.
     /// </summary>

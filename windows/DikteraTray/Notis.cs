@@ -9,7 +9,7 @@ namespace DikteraTray
     /// <summary>
     /// Rutan om en ny version: ett vitt kort nere till höger (riktning B). Glider upp 14 px och tonas in på 0,4 s;
     /// Senare för den samma väg ner. Tar aldrig fokus från det man skriver i. Efter uppdateringen visar den nya
-    /// versionen samma kort, lägre och utan knappar, med beskedet att den är installerad (SFLABS-P2-108).
+    /// versionen samma kort, lägre och utan knappar, med beskedet att den är installerad.
     /// </summary>
     internal sealed class Notis : LagerFonster
     {
