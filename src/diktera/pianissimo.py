@@ -24,9 +24,12 @@ from .text_utils import (
 )
 
 DEFAULT_PIANISSIMO_MODEL = "KlangAI/pianissimo-sv-onnx"
+# Modellen hämtas i en fast version (commit på Hugging Face, 2026-10-01), inte den senaste: en ändring i förrådet når
+# ingen förrän vi bytt hashen här och provat den nya versionen (SFLABS-P3-120).
+DEFAULT_PIANISSIMO_REVISION = "63730c6021234f26b9bbae9a07a04fec39e7a52e"
 
 
-def _ensure_local_model_dir(model_id: str, quantization: str | None) -> Path:
+def _ensure_local_model_dir(model_id: str, quantization: str | None, revision: str | None = None) -> Path:
     """Download and flatten HF snapshot files so ONNX Runtime can load external .data weights."""
     from huggingface_hub import snapshot_download
 
@@ -36,7 +39,9 @@ def _ensure_local_model_dir(model_id: str, quantization: str | None) -> Path:
     else:
         allow.extend(["encoder-model.onnx", "encoder-model.onnx.data", "decoder_joint-model.onnx"])
 
-    snap = Path(snapshot_download(model_id, allow_patterns=allow))
+    if revision is None and model_id == DEFAULT_PIANISSIMO_MODEL:
+        revision = DEFAULT_PIANISSIMO_REVISION
+    snap = Path(snapshot_download(model_id, revision=revision, allow_patterns=allow))
     safe_name = model_id.replace("/", "__")
     suffix = f"-{quantization}" if quantization else ""
     target_dir = get_cache_dir() / f"{safe_name}{suffix}"

@@ -217,3 +217,72 @@ def test_motorn_loggar_inte_dikterad_text(caplog) -> None:
     loggen = caplog.text
     assert "Hemlig" not in loggen and "privat" not in loggen
     assert "Stream (12ms): 13 tecken" in loggen and "Final (8ms): 16 tecken" in loggen
+
+
+def test_modellen_hamtas_i_fast_version(monkeypatch, tmp_path: Path) -> None:
+    """SFLABS-P3-120: Pianissimo hämtas från en fast commit på Hugging Face, inte den senaste versionen."""
+    import re
+
+    import huggingface_hub
+
+    import diktera.pianissimo as pianissimo
+
+    snap = tmp_path / "snap"
+    snap.mkdir()
+    (snap / "config.json").write_text("{}", encoding="utf-8")
+    anrop: list[tuple[str, dict]] = []
+
+    def hamta(repo_id: str, **kw):
+        anrop.append((repo_id, kw))
+        return str(snap)
+
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", hamta)
+    monkeypatch.setenv("DIKTERA_CACHE_DIR", str(tmp_path / "cache"))
+    pianissimo._ensure_local_model_dir(pianissimo.DEFAULT_PIANISSIMO_MODEL, "int8")
+    pianissimo._ensure_local_model_dir("annan/modell", "int8")
+    assert re.fullmatch(r"[0-9a-f]{40}", pianissimo.DEFAULT_PIANISSIMO_REVISION)
+    assert anrop[0] == ("KlangAI/pianissimo-sv-onnx", {"revision": pianissimo.DEFAULT_PIANISSIMO_REVISION,
+                                                      "allow_patterns": ["*.json", "vocab.txt", "*.int8.onnx*"]})
+    assert anrop[1][1]["revision"] is None
+
+
+def test_motorn_nekar_webbsidor_men_inte_appen(monkeypatch) -> None:
+    """SFLABS-P3-120: en anslutning med Origin-rubrik (en webbsida) nekas med 403; Dikteras app och Anteckna skickar
+    ingen Origin och kommer in som förut."""
+    import argparse
+    import asyncio
+    import socket
+
+    import websockets
+    from websockets.asyncio.client import connect
+
+    import diktera.server as server
+
+    monkeypatch.setattr(server, "load_backend", lambda args: (None, "m"))
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    args = argparse.Namespace(backend="pianissimo", chunk_ms=None, host="127.0.0.1", port=port, language="sv",
+                              prompt="", replacements="")
+
+    async def prova() -> None:
+        motor = asyncio.create_task(server.run_server(args))
+        for _ in range(100):
+            try:
+                with socket.create_connection(("127.0.0.1", port), timeout=0.1):
+                    break
+            except OSError:
+                await asyncio.sleep(0.05)
+        try:
+            for origin in ("https://evil.example", "http://127.0.0.1:8765", "null"):
+                try:
+                    async with connect(f"ws://127.0.0.1:{port}", origin=origin):
+                        raise AssertionError(f"{origin} släpptes in")
+                except websockets.InvalidStatus as fel:
+                    assert fel.response.status_code == 403, origin
+            async with connect(f"ws://127.0.0.1:{port}") as ws:
+                assert json.loads(await ws.recv())["type"] == "ready"
+        finally:
+            motor.cancel()
+
+    asyncio.run(prova())

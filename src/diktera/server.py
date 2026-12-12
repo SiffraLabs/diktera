@@ -287,6 +287,9 @@ async def run_server(args: argparse.Namespace) -> None:
         args.host,
         args.port,
         max_size=2**22,
+        # Bara program på datorn (Dikteras app, Anteckna) får ansluta. En webbläsare skickar alltid en Origin-rubrik,
+        # så en webbsida som försöker nå motorn på 127.0.0.1 nekas med 403 (SFLABS-P3-120).
+        origins=[None],
         ping_interval=20,
         ping_timeout=20,
     ):
