@@ -42,7 +42,7 @@ jobs:
 
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
-          dotnet-version: "8.0.x"
+          global-json-file: global.json
 
       - name: Publish Diktera.exe (Windows Tray)
         run: |
@@ -65,9 +65,11 @@ jobs:
       - name: Build Inno Setup Installer (.exe)
         shell: pwsh
         run: |
+          # Inno Setup följer med GitHubs Windows-avbild (6.7.1 i december 2026) och hämtas aldrig under bygget.
+          # Saknas det stannar bygget i stället för att hämta en version som ingen valt.
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) {
-            choco install innosetup -y
+            throw "Inno Setup 6 saknas i Windows-avbilden: $iscc"
           }
           & $iscc windows/installer/Diktera.iss
 
