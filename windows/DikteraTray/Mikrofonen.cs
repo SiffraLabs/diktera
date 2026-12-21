@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Security;
 using Microsoft.Win32;
 using Diktera.Karna;
 
@@ -67,15 +69,15 @@ namespace DikteraTray
         public const uint MMSYSERR_BADDEVICEID = 2, MMSYSERR_ALLOCATED = 4, MMSYSERR_NODRIVER = 6, WAVERR_BADFORMAT = 32;
 
         [StructLayout(LayoutKind.Sequential)]
-        public struct WAVEFORMATEX { public ushort wFormatTag, nChannels; public uint nSamplesPerSec, nAvgBytesPerSec; public ushort nBlockAlign, wBitsPerSample, cbSize; }
+        internal struct WAVEFORMATEX { public ushort wFormatTag, nChannels; public uint nSamplesPerSec, nAvgBytesPerSec; public ushort nBlockAlign, wBitsPerSample, cbSize; }
 
-        public delegate void WaveInProc(IntPtr hwi, uint uMsg, IntPtr dwInstance, IntPtr dwParam1, IntPtr dwParam2);
+        internal delegate void WaveInProc(IntPtr hwi, uint uMsg, IntPtr dwInstance, IntPtr dwParam1, IntPtr dwParam2);
 
         [DllImport("winmm.dll")] private static extern uint waveInOpen(out IntPtr h, int dev, ref WAVEFORMATEX f, WaveInProc cb, IntPtr inst, uint flags);
         [DllImport("winmm.dll")] public static extern uint waveInGetNumDevs();
 
         /// <summary>Det som öppnades: handtaget, formatet och hur (för loggen).</summary>
-        public sealed record Oppnad(IntPtr H, int Hz, int Kanaler, string Vag, int Enhet)
+        internal sealed record Oppnad(IntPtr H, int Hz, int Kanaler, string Vag, int Enhet)
         {
             /// <summary>Bytes för ms millisekunder i mikrofonens format.</summary>
             public int Bytes(int ms) => Hz * Kanaler * 2 * ms / 1000;
@@ -174,7 +176,7 @@ namespace DikteraTray
                     using var k = rot.OpenSubKey(vag, false);
                     return string.Equals(k?.GetValue("Value") as string, "Deny", StringComparison.OrdinalIgnoreCase);
                 }
-                catch { return false; }
+                catch (Exception e) when (e is SecurityException or UnauthorizedAccessException or IOException) { Logg.Upprepat("Mikrofonens sekretess i Windows gick inte att läsa", e.Message); return false; }
             }
             return Nekad(Registry.LocalMachine, nyckel) || Nekad(Registry.CurrentUser, nyckel) || Nekad(Registry.CurrentUser, nyckel + @"\NonPackaged");
         }

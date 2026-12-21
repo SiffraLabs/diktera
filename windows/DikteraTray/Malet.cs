@@ -13,6 +13,7 @@ namespace DikteraTray
     /// så förgrunden läses också fyra gånger i sekunden. En diktering ur menyn skrivs in där: fönstret tas fram igen
     /// och markören står kvar där den stod.
     /// </summary>
+    // CA2216: UnhookWinEvent måste köras på tråden som satte kroken, vilket en finalizer inte kan; den försvinner med processen (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2216)
     internal sealed class Malet : IDisposable
     {
         private const uint EVENT_SYSTEM_FOREGROUND = 0x0003, WINEVENT_OUTOFCONTEXT = 0;

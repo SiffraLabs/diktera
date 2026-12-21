@@ -15,6 +15,7 @@ namespace DikteraTray
     {
         private readonly Skrivtakt _takt = new Skrivtakt();
         private readonly object _las = new object();
+        // CA2213: skrivtråden kan vänta på den när Dispose körs, så den släpps med processen (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2213)
         private readonly AutoResetEvent _vacka = new AutoResetEvent(false);
         private readonly Func<string, bool> _skriv;
         private readonly List<Action> _narTom = new List<Action>();

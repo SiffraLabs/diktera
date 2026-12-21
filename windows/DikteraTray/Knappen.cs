@@ -19,6 +19,7 @@ namespace DikteraTray
     ///
     /// Ned och Upp anropas på knappens tråd och ska bara lämna över arbetet (Post, Task.Run), aldrig vänta.
     /// </summary>
+    // CA2216: kroken tas bort på knappens egen tråd, vilket en finalizer inte kan; den försvinner med processen (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2216)
     internal sealed class Knappen : IDisposable
     {
         private const int WH_KEYBOARD_LL = 13, WH_MOUSE_LL = 14;

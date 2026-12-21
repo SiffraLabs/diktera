@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.Windows.Forms;
 using Diktera.Karna;
 
@@ -158,7 +159,7 @@ namespace DikteraTray
             {
                 Lagg(Typ.Etikett, 26, text: "Senaste");
                 for (int i = 0; i < senaste.Count && i < Senaste.Antal; i++)
-                    Lagg(Typ.Rad, RadH, "sen:" + i, senaste[i].Rad, hoger: senaste[i].Nar.ToString("HH.mm"));
+                    Lagg(Typ.Rad, RadH, "sen:" + i, senaste[i].Rad, hoger: senaste[i].Nar.ToString("HH.mm", CultureInfo.InvariantCulture));
                 Lagg(Typ.Delare, 13);
             }
             Lagg(Typ.Etikett, 26, text: "Mikrofon");
@@ -198,6 +199,7 @@ namespace DikteraTray
             float h = delar[delar.Count - 1].Y;
             const float kortX = Marg;
             int pw = (int)Math.Ceiling((kortX + B + Marg) * s), ph = (int)Math.Ceiling((h + 2 * Marg + SkuggaY + Glid) * s);
+            // CA2000: bilden går till den som ritar, som släpper den med using (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
             var bmp = new Bitmap(pw, ph, PixelFormat.Format32bppArgb);
             using var g = Utseende.Rityta(bmp);
             float glid = (float)((1 - Math.Clamp(inne, 0, 1)) * Glid);
@@ -247,7 +249,7 @@ namespace DikteraTray
             return bmp;
         }
 
-        private void RitaRad(Graphics g, Del del, Lagen hover, Font f, Font fh)
+        private static void RitaRad(Graphics g, Del del, Lagen hover, Font f, Font fh)
         {
             var r = new RectangleF(Pad, del.Y, B - 2 * Pad, del.H);
             float hv = hover.Av("h:" + del.Id), tv = hover.Av("t:" + del.Id);
@@ -284,6 +286,15 @@ namespace DikteraTray
             var l = new Lagen();
             if (over != null) l.Hamta("h:" + over).Satt(1);
             return RitaBild(s, l, 1);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _takt.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.Windows.Forms;
 using Diktera.Karna;
 
@@ -197,7 +198,7 @@ namespace DikteraTray
 
         private void RitaMeny(Graphics g)
         {
-            g.FillRectangle(new SolidBrush(Utseende.Korall50), 0, 0, Meny, Hh);
+            using (var menyfarg = new SolidBrush(Utseende.Korall50)) g.FillRectangle(menyfarg, 0, 0, Meny, Hh);
             // Märket
             var dk = new RectangleF(20, 20, 34, 34);
             Fyll(g, dk, 8, Utseende.Korall);
@@ -247,7 +248,7 @@ namespace DikteraTray
             if (under != null) Txt(g, under, 400, 13, Utseende.Dampad, Px, Topp + 44 + d);
         }
 
-        private void Grupp(Graphics g, RectangleF r)
+        private static void Grupp(Graphics g, RectangleF r)
         {
             Ram(g, r, 10, 1, Utseende.Linje);
         }
@@ -293,7 +294,7 @@ namespace DikteraTray
             Fyll(g, skarm, 6, Utseende.Yta);
             // Aktivitetsfältet med ikonen vid klockan
             Fyll(g, new RectangleF(skarm.X, skarm.Bottom - 11, skarm.Width, 11), 0, Color.FromArgb(240, 246, 247, 250));
-            g.FillRectangle(new SolidBrush(Color.FromArgb(240, 246, 247, 250)), skarm.X, skarm.Bottom - 11, skarm.Width, 5);
+            using (var listen = new SolidBrush(Color.FromArgb(240, 246, 247, 250))) g.FillRectangle(listen, skarm.X, skarm.Bottom - 11, skarm.Width, 5);
             Fyll(g, new RectangleF(skarm.Right - 13, skarm.Bottom - 9, 7, 7), 2, Utseende.Korall);
             if (medBar)
             {
@@ -704,7 +705,7 @@ namespace DikteraTray
         protected override void Klick(string id)
         {
             if (id == "stang") { Close(); return; }
-            if (id.StartsWith("sida")) { BytSida((Sida)int.Parse(id.Substring(4))); return; }
+            if (id.StartsWith("sida", StringComparison.Ordinal)) { BytSida((Sida)int.Parse(id.AsSpan(4), CultureInfo.InvariantCulture)); return; }
             switch (id)
             {
                 case "baren": _app.SattVisaBaren(true); break;
@@ -728,19 +729,19 @@ namespace DikteraTray
                     }
                     break;
             }
-            if (id.StartsWith("knapp"))
+            if (id.StartsWith("knapp", StringComparison.Ordinal))
             {
-                var m = Knappar[int.Parse(id.Substring(5))].Lage;
+                var m = Knappar[int.Parse(id.AsSpan(5), CultureInfo.InvariantCulture)].Lage;
                 if (_app.Knapp != m) { _app.ValjKnapp(m); _bytKnappNar = Klocka.Nu; }
             }
-            else if (id.StartsWith("mik"))
+            else if (id.StartsWith("mik", StringComparison.Ordinal))
             {
-                int i = int.Parse(id.Substring(3));
+                int i = int.Parse(id.AsSpan(3), CultureInfo.InvariantCulture);
                 var lista = new List<(int Id, string Namn)> { (-1, "Standard i Windows") };
                 lista.AddRange(_app.Mikrofoner());
                 if (i < lista.Count) _app.ValjMik(lista[i].Id, lista[i].Namn);
             }
-            else if (id.StartsWith("bort:"))
+            else if (id.StartsWith("bort:", StringComparison.Ordinal))
             {
                 string s = id.Substring(5);
                 var ol = _app.Ordlista;
@@ -753,12 +754,13 @@ namespace DikteraTray
                     _borttagen = (s, k, plats);
                     _borttagenNar = Klocka.Nu;
                     // Raden fälls ihop först, sedan tas ordet bort ur filen
+                    // CA2000: timern släpper sig själv i Tick (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
                     var t = new Timer { Interval = 220 };
                     t.Tick += (_, _) => { t.Stop(); t.Dispose(); ol.TaBort(s); ol.Spara(); _radHojd.Remove(s); Ror(); };
                     t.Start();
                 }
             }
-            else if (id.StartsWith("ord:"))
+            else if (id.StartsWith("ord:", StringComparison.Ordinal))
             {
                 string s = id.Substring(4);
                 int plats = _app.Ordlista.Plats(s);
@@ -791,7 +793,12 @@ namespace DikteraTray
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) _matare.Dispose();
+            if (disposing)
+            {
+                _matare.Dispose();
+                _sagt.Dispose();
+                _skrivs.Dispose();
+            }
             base.Dispose(disposing);
         }
     }

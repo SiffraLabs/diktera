@@ -20,7 +20,7 @@ namespace DikteraTray
         private const float B = 290, HFraga = 112, HKlar = 62, Marg = 30, Glid = 14, RadH = 18;
 
         /// <summary>Vad kortet säger: frågan om att uppdatera, eller ett besked utan knappar.</summary>
-        public enum Lage { Fraga, Klar, Soker, Senaste, Fel }
+        internal enum Lage { Fraga, Klar, Soker, Senaste, Fel }
 
         private Lage _lage = Lage.Fraga;
         private bool Besked => _lage != Lage.Fraga;   // ingen knapp, stängs av ett klick (och av sig självt utom Söker)
@@ -174,6 +174,7 @@ namespace DikteraTray
                     new RectangleF(Marg * s, (Marg + 10) * s, B * s, H * s), 10 * s, 28 * s, Color.FromArgb(51, 0x06, 0x1a, 0x46));
                 _skuggor[(s, H)] = sk;
             }
+            // CA2000: bilden går till den som ritar, som släpper den med using (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
             var bmp = new Bitmap(sk.Width, sk.Height + (int)Math.Ceiling(Glid * s), PixelFormat.Format32bppArgb);
             using var g = Utseende.Rityta(bmp);
             g.DrawImageUnscaled(sk, 0, (int)Math.Round(glid * s));
@@ -235,6 +236,16 @@ namespace DikteraTray
             hamta = Px(rh);
             senare = Px(rs);
             return bmp;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _klarTimer.Dispose();
+                _takt.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 }

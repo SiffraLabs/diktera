@@ -279,6 +279,7 @@ namespace DikteraTray
             float bredd = (float)Math.Round(_bredd.Nu, 2);
             float hela = bredd + 2 * MargSida;
             int pw = (int)Math.Ceiling(hela * s), ph = (int)Math.Ceiling((MargTopp + H + MargBotten + Glid) * s);
+            // CA2000: bilden går till den som ritar, som släpper den med using (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
             var bmp = new Bitmap(pw, ph, PixelFormat.Format32bppArgb);
             using var g = Utseende.Rityta(bmp);
             float glid = (float)((1 - Math.Clamp(_in.Nu, 0, 1)) * Glid);
@@ -509,6 +510,16 @@ namespace DikteraTray
             using var f125 = Utseende.Typsnitt(600, 12.5f);
             float kb = Utseende.Bredd(g, KnappText(l), f125) + 22;
             return new RectangleF(bredd - 9 - kb, 9, kb, 28);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _takt.Dispose();
+                _stang.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 

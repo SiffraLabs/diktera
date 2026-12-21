@@ -5,7 +5,9 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Globalization;
 using System.IO;
+using System.Net.Http;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Runtime.InteropServices;
@@ -16,6 +18,8 @@ using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 using Diktera.Karna;
+
+[assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 
 namespace DikteraTray
 {
@@ -28,7 +32,6 @@ namespace DikteraTray
         private const uint KEYEVENTF_KEYUP = 0x0002;
         private const uint KEYEVENTF_UNICODE = 0x0004;
 
-        private const uint CALLBACK_FUNCTION = 0x00030000;
         private const uint WIM_DATA = 0x3C0;
         private const int WAVE_MAPPER = -1;
         private const int SAMPLE_RATE = 16000;
@@ -168,8 +171,10 @@ namespace DikteraTray
         private string _micName = "Standardmikrofon";
         private Process? _serverProcess;
 
+        // CA2213: bakgrundsuppgifter kan läsa den medan appen stänger, så den släpps med processen (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2213)
         private readonly CancellationTokenSource _cts = new CancellationTokenSource();
         private readonly ConcurrentQueue<object> _sendQueue = new ConcurrentQueue<object>();
+        // CA2213: bakgrundsuppgifter kan läsa den medan appen stänger, så den släpps med processen (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2213)
         private readonly SemaphoreSlim _sendSignal = new SemaphoreSlim(0);
         private readonly object _logLock = new object();
         private readonly object _audioLock = new object();
@@ -241,6 +246,7 @@ namespace DikteraTray
 
         // Provläge: DIKTERA_LJUDFIL pekar på en wav-fil (16 kHz, mono, 16 bit) som spelas i stället för mikrofonen.
         private readonly string? _ljudfil = Environment.GetEnvironmentVariable("DIKTERA_LJUDFIL");
+        // CA2213: uppspelningen kan läsa den efter stoppet, så den släpps med processen (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2213)
         private CancellationTokenSource? _filCts;
 
         public TrayDictationApp(bool visaCellen = false, string[]? args = null)
@@ -327,7 +333,7 @@ namespace DikteraTray
         /// </summary>
         private void Log(string msg, DateTime? nar = null)
         {
-            string line = (nar ?? DateTime.Now).ToString("HH:mm:ss.fff") + " " + msg;
+            string line = (nar ?? DateTime.Now).ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " " + msg;
             lock (_logLock)
             {
                 try
@@ -425,6 +431,7 @@ namespace DikteraTray
         /// </summary>
         private void ProvMenyn()
         {
+            // CA2000: provlägets signal lever lika länge som appen (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
             var signal = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DikteraProvMeny");
             var trad = new Thread(() =>
             {
@@ -446,13 +453,13 @@ namespace DikteraTray
         private void MenyVal(string id)
         {
             Log("[MENY] " + id);
-            if (id.StartsWith("mik:") && int.TryParse(id.Substring(4), out int mik))
+            if (id.StartsWith("mik:", StringComparison.Ordinal) && int.TryParse(id.AsSpan(4), out int mik))
             {
                 string namn = mik == WAVE_MAPPER ? "" : ListMicrophones().Find(m => m.Id == mik).Name ?? "";
                 ValjMik(mik, namn);
                 return;
             }
-            if (id.StartsWith("sen:") && int.TryParse(id.Substring(4), out int nr) && nr >= 0 && nr < _menySenaste.Count)
+            if (id.StartsWith("sen:", StringComparison.Ordinal) && int.TryParse(id.AsSpan(4), out int nr) && nr >= 0 && nr < _menySenaste.Count)
             {
                 SkrivIgen(_menySenaste[nr].Text);
                 return;
@@ -503,11 +510,11 @@ namespace DikteraTray
             _fonster.Visa(sida);
         }
 
-        private List<(int Id, string Name)> ListMicrophones()
+        private static List<(int Id, string Name)> ListMicrophones()
         {
             var result = new List<(int, string)>();
             uint count = waveInGetNumDevs();
-            uint capsSize = (uint)Marshal.SizeOf(typeof(WAVEINCAPS));
+            uint capsSize = (uint)Marshal.SizeOf<WAVEINCAPS>();
             for (int i = 0; i < (int)count; i++)
             {
                 if (waveInGetDevCaps((IntPtr)i, out WAVEINCAPS caps, capsSize) == 0 && !string.IsNullOrWhiteSpace(caps.szPname))
@@ -555,7 +562,7 @@ namespace DikteraTray
             return false;
         }
 
-        private string? FindServerExecutable()
+        private static string? FindServerExecutable()
         {
             string exeDir = AppContext.BaseDirectory;
             string[] candidates =
@@ -572,7 +579,8 @@ namespace DikteraTray
 
         private int ServerPort()
         {
-            try { return new Uri(_config.ServerUrl).Port; } catch { return 8765; }
+            try { return new Uri(_config.ServerUrl).Port; }
+            catch (Exception e) when (e is UriFormatException or InvalidOperationException) { Log("[FEL] Motorns adress går inte att läsa: " + e.Message); return 8765; }
         }
 
         private void EnsureLocalServerStarted()
@@ -608,7 +616,7 @@ namespace DikteraTray
                 _serverProcess = Process.Start(psi);
                 Log("[SYS] Startade lokal server: " + serverExe);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
             {
                 Log("[FEL] Kunde inte starta lokal server: " + ex.Message);
             }
@@ -656,7 +664,7 @@ namespace DikteraTray
                 using var key = Registry.CurrentUser.OpenSubKey(AUTOSTART_REG_PATH, false);
                 return key?.GetValue(AUTOSTART_VALUE_NAME) != null;
             }
-            catch { return false; }
+            catch (Exception e) when (e is SecurityException or UnauthorizedAccessException or IOException) { Logg.Fel("Autostart gick inte att läsa", e); return false; }
         }
 
         private static void SetAutostart(bool enabled)
@@ -1085,7 +1093,11 @@ namespace DikteraTray
                 _hamtning = Math.Clamp((double)storlek / ModellBytes, 0, 0.99);
                 _hamtatText = $"{storlek / 1_000_000} av {ModellBytes / 1_000_000} MB";
             }
-            catch { _hamtning = null; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or SecurityException)
+            {
+                Logg.Upprepat("Hämtningen av modellen gick inte att mäta", e.Message);
+                _hamtning = null;
+            }
         }
 
         private static long Mappstorlek(string mapp)
@@ -1122,6 +1134,7 @@ namespace DikteraTray
         private bool _rutanVantar;   // en ny version hittades under en diktering: rutan visas när den är klar
         private int _soker;          // 1 medan Sök efter ny version väntar på GitHub
         /// <summary>Efter Senare frågar rutan om samma version igen tidigast nästa dag.</summary>
+        // CA2213: bakgrundsuppgifter kan läsa den medan appen stänger, så den släpps med processen (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2213)
         private readonly SemaphoreSlim _kollaNu = new SemaphoreSlim(0, 1);
         private string _kollaOrsak = "";
         private DateTime _senastKollad = DateTime.MinValue;
@@ -1141,7 +1154,7 @@ namespace DikteraTray
         /// </summary>
         private async Task KollaVersion()
         {
-            try { await Task.Delay(TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("DIKTERA_UPPDATERING_URL") != null ? 3 : 20), _cts.Token); } catch { return; }
+            try { await Task.Delay(TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("DIKTERA_UPPDATERING_URL") != null ? 3 : 20), _cts.Token); } catch (OperationCanceledException) { return; }
             string orsak = "start";
             while (!_cts.IsCancellationRequested)
             {
@@ -1153,10 +1166,10 @@ namespace DikteraTray
                     if (kvar <= TimeSpan.Zero) { orsak = "var " + Tid(KollaVar); break; }
                     bool signal;
                     try { signal = await _kollaNu.WaitAsync(kvar < TimeSpan.FromMinutes(5) ? kvar : TimeSpan.FromMinutes(5), _cts.Token); }
-                    catch { return; }
+                    catch (OperationCanceledException) { return; }
                     if (!signal) continue;
                     orsak = _kollaOrsak;
-                    try { await Task.Delay(TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("DIKTERA_UPPDATERING_URL") != null ? 2 : 30), _cts.Token); } catch { return; }
+                    try { await Task.Delay(TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("DIKTERA_UPPDATERING_URL") != null ? 2 : 30), _cts.Token); } catch (OperationCanceledException) { return; }
                     break;
                 }
             }
@@ -1176,7 +1189,7 @@ namespace DikteraTray
                 }
                 else Log($"[SYS] Ingen ny version (sett efter: {orsak})");
             }
-            catch (Exception ex) { Log($"[SYS] Kunde inte se efter ny version ({orsak}): " + ex.Message); }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException) { Log($"[SYS] Kunde inte se efter ny version ({orsak}): " + ex.Message); }
         }
 
         private void LoggaNy(Release r, string orsak) =>
@@ -1238,7 +1251,7 @@ namespace DikteraTray
                 Release? r = null;
                 string? fel = null;
                 try { r = await Uppdatering.Hamta(Version, _cts.Token); }
-                catch (Exception ex) { fel = ex.Message; }
+                catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException) { fel = ex.Message; }
                 // Söker står kvar minst 0,6 s, så att kortet inte blinkar förbi när GitHub svarar fort
                 if (klocka.ElapsedMilliseconds < 600) await Task.Delay(600 - (int)klocka.ElapsedMilliseconds);
                 bool ny = fel == null && Utgavor.ArNyare(Version, r);
@@ -1262,8 +1275,11 @@ namespace DikteraTray
         /// </summary>
         private void ProvUppdateringen()
         {
+            // CA2000: provlägets signal lever lika länge som appen (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
             var uppdatera = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DikteraProvUppdatera");
+            // CA2000: provlägets signal lever lika länge som appen (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
             var vaknade = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DikteraProvVaknade");
+            // CA2000: provlägets signal lever lika länge som appen (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
             var sok = new EventWaitHandle(false, EventResetMode.AutoReset, "Local\\DikteraProvSok");
             new Thread(() =>
             {
@@ -1303,7 +1319,7 @@ namespace DikteraTray
                     // tillfrågas igen vid klicket, så att den senaste installeras direkt och inte en version i taget.
                     Release? farsk = null;
                     try { farsk = await Uppdatering.Hamta(Version, _cts.Token); }
-                    catch (Exception ex) { Log("[UPP] Kunde inte se efter en nyare version, tar " + r.Version.ToString(3) + ": " + ex.Message); }
+                    catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException) { Log("[UPP] Kunde inte se efter en nyare version, tar " + r.Version.ToString(3) + ": " + ex.Message); }
                     var vald = Utgavor.Valj(r, farsk);
                     if (vald != r)
                     {
@@ -1341,6 +1357,7 @@ namespace DikteraTray
                         t.Start();
                     }, null);
                 }
+                // CA1031: vad som än går fel i hämtningen ska rutan stängas och sidan öppnas, annars står den kvar på Hämtar (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1031)
                 catch (Exception ex)
                 {
                     Log("[UPP] Gick inte: " + ex.Message);
@@ -1464,7 +1481,7 @@ namespace DikteraTray
             if (_ljudfil == null) return;
             byte[] wav;
             try { wav = File.ReadAllBytes(_ljudfil); }
-            catch (Exception ex) { Log("[FEL] Ljudfilen: " + ex.Message); return; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or SecurityException) { Log("[FEL] Ljudfilen: " + ex.Message); return; }
             int pos = 12, data = -1, langd = 0;
             while (pos + 8 <= wav.Length)
             {
@@ -1487,7 +1504,7 @@ namespace DikteraTray
                     Interlocked.Add(ref _ljudBytes, chunk.Length);
                 }
                 int vanta = (bit + 1) * CHUNK_MS - (int)klocka.ElapsedMilliseconds;
-                if (vanta > 0) { try { Task.Delay(vanta, ct).Wait(); } catch { return; } }
+                if (vanta > 0 && ct.WaitHandle.WaitOne(vanta)) return;
             }
         }
 
@@ -1537,7 +1554,7 @@ namespace DikteraTray
                 int bitBytes = oppnad.Bytes(CHUNK_MS);
 
                 EnqueueControl("{\"type\":\"start\"}");
-                uint hdrSize = (uint)Marshal.SizeOf(typeof(WAVEHDR));
+                uint hdrSize = (uint)Marshal.SizeOf<WAVEHDR>();
                 _hdrPtrs = new IntPtr[NUM_BUFFERS];
                 _bufPtrs = new IntPtr[NUM_BUFFERS];
                 int koade = 0;
@@ -1577,7 +1594,7 @@ namespace DikteraTray
             }
             if (_isRecording && _hWaveIn != IntPtr.Zero)
             {
-                uint hdrSize = (uint)Marshal.SizeOf(typeof(WAVEHDR));
+                uint hdrSize = (uint)Marshal.SizeOf<WAVEHDR>();
                 Svar.Mm(waveInAddBuffer(_hWaveIn, dwParam1, hdrSize), "waveInAddBuffer under inspelningen");
             }
         }
@@ -1602,7 +1619,7 @@ namespace DikteraTray
 
                 Svar.Mm(waveInStop(hwi), "waveInStop");
                 Svar.Mm(waveInReset(hwi), "waveInReset");
-                uint hdrSize = (uint)Marshal.SizeOf(typeof(WAVEHDR));
+                uint hdrSize = (uint)Marshal.SizeOf<WAVEHDR>();
                 if (_hdrPtrs != null && _bufPtrs != null)
                 {
                     for (int i = 0; i < _hdrPtrs.Length; i++)
@@ -1645,14 +1662,13 @@ namespace DikteraTray
                         Log("[WS] Ansluten.");
                         UpdateTrayState("Redo");
 
-                        var recvTask = ReceiveLoopAsync(ws, ct);
-                        var sendTask = SendLoopAsync(ws, ct);
-                        await Task.WhenAny(recvTask, sendTask);
+                        await KorForbindelsen(ws, ct);
                     }
                     catch (OperationCanceledException)
                     {
                         break;
                     }
+                    // CA1031: förbindelsen till motorn ska försöka igen vad som än gick fel, annars slutar dikteringen tills appen startas om (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca1031)
                     catch (Exception ex)
                     {
                         Log("[WS] Väntar på server: " + ex.Message);
@@ -1663,9 +1679,25 @@ namespace DikteraTray
                 UpdateTrayState("Laddar svensk modell...");
                 if (!ct.IsCancellationRequested)
                 {
-                    try { await Task.Delay(1500, ct); } catch { break; }
+                    try { await Task.Delay(1500, ct); } catch (OperationCanceledException) { break; }
                 }
             }
+        }
+
+        /// <summary>
+        /// Tar emot och skickar tills någon av slingorna slutar, stoppar då den andra och väntar in båda, så att ingen
+        /// gammal sändslinga tar ljud ur kön när nästa förbindelse öppnas.
+        /// </summary>
+        private async Task KorForbindelsen(ClientWebSocket ws, CancellationToken hela)
+        {
+            using var forbindelsen = CancellationTokenSource.CreateLinkedTokenSource(hela);
+            var ct = forbindelsen.Token;
+            var recvTask = ReceiveLoopAsync(ws, ct);
+            var sendTask = SendLoopAsync(ws, ct);
+            await Task.WhenAny(recvTask, sendTask);
+            await forbindelsen.CancelAsync();
+            try { await Task.WhenAll(recvTask, sendTask); }
+            catch (OperationCanceledException) when (!hela.IsCancellationRequested) { Log("[WS] Förbindelsen stängdes."); }
         }
 
         private async Task SendLoopAsync(ClientWebSocket ws, CancellationToken ct)
@@ -1840,7 +1872,7 @@ namespace DikteraTray
                 }
             }
             if (idx == 0) return true;
-            return SendInput((uint)idx, inputs, Marshal.SizeOf(typeof(INPUT))) == idx;
+            return SendInput((uint)idx, inputs, Marshal.SizeOf<INPUT>()) == idx;
         }
 
         public void Dispose()
@@ -1858,6 +1890,17 @@ namespace DikteraTray
                 _tray.Dispose();
                 _tray = null;
             }
+            _barTimer?.Dispose();
+            _lagesTimer?.Dispose();
+            _cellen?.Dispose();
+            _menyn?.Dispose();
+            _baren?.Dispose();
+            _fonster?.Dispose();
+            _valkommen?.Dispose();
+            _notis?.Dispose();
+            _iconGray?.Dispose();
+            _iconGreen?.Dispose();
+            _iconRed?.Dispose();
             SaveConfig();
             StopOwnedServer();
         }

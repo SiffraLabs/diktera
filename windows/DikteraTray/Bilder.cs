@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using Diktera.Karna;
 
 namespace DikteraTray
@@ -26,29 +28,32 @@ namespace DikteraTray
             var app = new Provappen();
             foreach (float s in new[] { 1f, 1.5f, 2f })
             {
-                string pct = ((int)(s * 100)).ToString();
-                foreach (BarLage l in Enum.GetValues(typeof(BarLage)))
+                string pct = ((int)(s * 100)).ToString(CultureInfo.InvariantCulture);
+                foreach (BarLage l in Enum.GetValues<BarLage>())
                 {
                     if (l == BarLage.Dold) continue;
+                    // CA2000: bildverktyget avslutas direkt efter bilderna, och processen släpper resten (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
                     var bar = NyBar(l);
                     Klocka.Fast = 200;
                     using var bmp = bar.Rita(s, out _);
-                    bmp.Save(Path.Combine(mapp, $"baren-{l.ToString().ToLower()}-{pct}.png"), ImageFormat.Png);
+                    bmp.Save(Path.Combine(mapp, $"baren-{Gemen(l)}-{pct}.png"), ImageFormat.Png);
                     Klocka.Fast = 100;
                 }
                 // Mikrofonens besked i Baren, ett per fel
-                foreach (MikFel fel in Enum.GetValues(typeof(MikFel)))
+                foreach (MikFel fel in Enum.GetValues<MikFel>())
                 {
                     if (fel == MikFel.Ingen) continue;
                     uint kod = fel switch { MikFel.Upptagen => 4u, MikFel.Saknas => 2u, MikFel.Format => 32u, MikFel.Annat => 1u, _ => 0u };
+                    // CA2000: bildverktyget avslutas direkt efter bilderna, och processen släpper resten (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
                     var bar = new Baren { Besked = new MikBesked(fel, kod) };
                     Klocka.Fast = 100; bar.Byt(BarLage.IngenMik); Klocka.Fast = 200;
                     using var bmp = bar.Rita(s, out _);
-                    bmp.Save(Path.Combine(mapp, $"baren-mik-{fel.ToString().ToLower()}-{pct}.png"), ImageFormat.Png);
+                    bmp.Save(Path.Combine(mapp, $"baren-mik-{Gemen(fel)}-{pct}.png"), ImageFormat.Png);
                     Klocka.Fast = 100;
                 }
                 // Menyn vid högerklick
                 var mikar = new List<(int, string)> { (0, "Mikrofonmatris (Realtek Audio)"), (1, "Jabra Evolve2 65") };
+                // CA2000: bildverktyget avslutas direkt efter bilderna, och processen släpper resten (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
                 var meny = new Menyn(new MenyData("Redo", Utseende.PrickRedo, "F9", mikar, 0, "0.4.1"));
                 foreach (string? over in new[] { null, "mik:1", "sok" })
                     using (var b = meny.Skiss(s, over))
@@ -61,12 +66,14 @@ namespace DikteraTray
                     new Diktering("Kan vi flytta avstämningen till nästa vecka? ", idag.AddHours(14).AddMinutes(18)),
                     new Diktering("Tack för i dag, det var ett bra möte och jag återkommer med offerten i morgon. ", idag.AddHours(11).AddMinutes(5)),
                 };
+                // CA2000: bildverktyget avslutas direkt efter bilderna, och processen släpper resten (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
                 var menyS = new Menyn(new MenyData("Redo", Utseende.PrickRedo, "F9", mikar, 0, null, senaste));
                 foreach (string? over in new[] { null, "sen:0" })
                     using (var b = menyS.Skiss(s, over))
                         b.Save(Path.Combine(mapp, $"meny-senaste{(over == null ? "" : "-hover")}-{pct}.png"), ImageFormat.Png);
                 using (var cell = Cellen.RitaMedSkugga(new CellData("Redo", Utseende.PrickRedo, "F9", "Jabra Evolve2 65", "1 284 ord"), s, out _, out _))
                     cell.Save(Path.Combine(mapp, $"cellen-{pct}.png"), ImageFormat.Png);
+                // CA2000: bildverktyget avslutas direkt efter bilderna, och processen släpper resten (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
                 var notis = new Notis();
                 Klocka.Fast = 100; notis.Visa("0.6.1"); Klocka.Fast = 200;
                 using (var n = notis.RitaBild(s, out _, out _)) n.Save(Path.Combine(mapp, $"ny-version-{pct}.png"), ImageFormat.Png);
@@ -84,24 +91,25 @@ namespace DikteraTray
                 {
                     Klocka.Fast = 100; notis.Stang(); notis.VisaLage(lage, "0.6.7"); Klocka.Fast = 200;
                     using var n = notis.RitaBild(s, out _, out _);
-                    n.Save(Path.Combine(mapp, $"sok-{lage.ToString().ToLower()}-{pct}.png"), ImageFormat.Png);
+                    n.Save(Path.Combine(mapp, $"sok-{Gemen(lage)}-{pct}.png"), ImageFormat.Png);
                 }
                 Klocka.Fast = 100;
+                // CA2000: bildverktyget avslutas direkt efter bilderna, och processen släpper resten (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
                 var f = new Fonstret(app) { Film = true };
-                foreach (Sida sida in Enum.GetValues(typeof(Sida)))
+                foreach (Sida sida in Enum.GetValues<Sida>())
                 {
                     Klocka.Fast = 100;
                     f.FilmVisa(sida);
                     Klocka.Fast = 200;
                     using var b = f.RitaBild(s);
-                    b.Save(Path.Combine(mapp, $"installningar-{sida.ToString().ToLower()}-{pct}.png"), ImageFormat.Png);
+                    b.Save(Path.Combine(mapp, $"installningar-{Gemen(sida)}-{pct}.png"), ImageFormat.Png);
                 }
                 // Om Diktera när en ny version finns: rutan överst, listan kortas så att den ryms
                 app.Ny = "0.6.8";
                 Klocka.Fast = 100; f.FilmVisa(Sida.Om); Klocka.Fast = 200;
                 using (var b = f.RitaBild(s)) b.Save(Path.Combine(mapp, $"installningar-om-ny-{pct}.png"), ImageFormat.Png);
                 app.Ny = null;
-                var v = new Valkommen(app) { Film = true };
+                using var v = new Valkommen(app) { Film = true };
                 for (int steg = 0; steg < 3; steg++)
                 {
                     Klocka.Fast = 100;
@@ -115,6 +123,8 @@ namespace DikteraTray
             }
             Klocka.Fast = null;
         }
+
+        private static string Gemen(Enum v) => new string(v.ToString().Select(char.ToLowerInvariant).ToArray());
 
         private static Baren NyBar(BarLage l)
         {
@@ -155,6 +165,7 @@ namespace DikteraTray
         /// <summary>En skrivbordsyta med Aktivitetsfältet och ikonen vid klockan, som i skisserna.</summary>
         private static Bitmap Skrivbord(int w, int h, float s, Color ikon)
         {
+            // CA2000: bilden går till den som ritar, som släpper den med using (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
             var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
             using var g = Utseende.Rityta(bmp);
             using (var pe = new LinearGradientBrush(new Rectangle(0, 0, w, h), Color.FromArgb(0xdf, 0xe4, 0xee), Color.FromArgb(0xd0, 0xd7, 0xe4), 90f))
@@ -189,6 +200,7 @@ namespace DikteraTray
         {
             Directory.CreateDirectory(mapp);
             int w = (int)(760 * s), h = (int)(240 * s);
+            // CA2000: bildverktyget avslutas direkt efter filmen, och processen släpper resten (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
             var bar = new Baren { Tangent = "F9", App = "Outlook" };
             var rnd = new Random(7);
             double t0 = 1000;
@@ -207,7 +219,9 @@ namespace DikteraTray
                     {
                         double tal = 0.5 + 0.5 * Math.Sin(t * 5.3) * Math.Sin(t * 1.7 + 1);
                         bool paus = t > 1.6 && t < 1.85;
+                        // CA5394: slumpen ger nivåmätaren i filmen liv och har inget med säkerhet att göra; fast frö så att filmen blir likadan varje gång (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca5394)
                         float n1 = paus ? 0.02f : (float)Math.Clamp(tal * (0.6 + 0.6 * rnd.NextDouble()), 0, 1);
+                        // CA5394: slumpen ger nivåmätaren i filmen liv och har inget med säkerhet att göra; fast frö så att filmen blir likadan varje gång (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca5394)
                         float n2 = paus ? 0.02f : (float)Math.Clamp(tal * (0.6 + 0.6 * rnd.NextDouble()), 0, 1);
                         bar.NyNiva(n1 * n1 * 1.4f); bar.NyNiva(n2 * n2 * 1.4f);
                         nastaNiva += 0.1;
@@ -220,6 +234,7 @@ namespace DikteraTray
                 if (Mellan(t, 3.0)) bar.Byt(BarLage.Skriver);
                 if (Mellan(t, 3.9)) { ord = 42; bar.Ord = ord; bar.Byt(BarLage.Klart); }
                 if (Mellan(t, 3.9 + 1.9)) bar.Byt(BarLage.Dold);
+                // CA2000: using släpper den också när ett undantag kastas, vilket analysen inte ser här (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
                 using var bmp = Skrivbord(w, h, s, Utseende.Korall);
                 using (var g = Graphics.FromImage(bmp))
                     if (t >= 0.3) LaggBar(g, bar, s, w, h);
@@ -231,6 +246,7 @@ namespace DikteraTray
         {
             Directory.CreateDirectory(mapp);
             int w = (int)(760 * s), h = (int)(240 * s);
+            // CA2000: bildverktyget avslutas direkt efter filmen, och processen släpper resten (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
             var bar = new Baren { Tangent = "F9", Framsteg = 0.12, Hamtat = "79 av 660 MB" };
             double t0 = 2000;
             int nr = 0;
@@ -251,6 +267,7 @@ namespace DikteraTray
                 if (Mellan(t, 4.4)) bar.FilmHover(false);
                 if (Mellan(t, 4.8)) bar.Byt(BarLage.Motorn);
                 if (Mellan(t, 6.4)) bar.Byt(BarLage.Dold);
+                // CA2000: using släpper den också när ett undantag kastas, vilket analysen inte ser här (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
                 using var bmp = Skrivbord(w, h, s, t > 0.3 && t < 2.4 ? Utseende.PrickLaddar : Utseende.Korall);
                 using (var g = Graphics.FromImage(bmp))
                 {
@@ -306,7 +323,7 @@ namespace DikteraTray
             Directory.CreateDirectory(mapp);
             double t0 = 4000;
             Klocka.Fast = t0;
-            var f = new Fonstret(app) { Film = true };
+            using var f = new Fonstret(app) { Film = true };
             f.FilmVisa(Sida.Allmant);
             int marg = (int)(40 * s);
             int w = (int)(680 * s) + 2 * marg, h = (int)(460 * s) + 2 * marg;
@@ -350,8 +367,10 @@ namespace DikteraTray
                 }
                 if (t > 10.0 && !lagt) { lagt = true; f.FilmSkriv("olsson framåt", "Olsson-Framåt"); f.FilmEnter(); }
                 f.Mata();
+                // CA2000: using släpper den också när ett undantag kastas, vilket analysen inte ser här (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
                 using var fonster = f.RitaBild(s);
                 f.FilmMus(mus);
+                // CA2000: using släpper den också när ett undantag kastas, vilket analysen inte ser här (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
                 using var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
                 using (var g = Graphics.FromImage(bmp))
                 {
@@ -377,7 +396,7 @@ namespace DikteraTray
             Klocka.Fast = t0;
             app.Hamtar = 0.1;
             app.ArRedo = false;
-            var v = new Valkommen(app) { Film = true };
+            using var v = new Valkommen(app) { Film = true };
             int marg = (int)(40 * s);
             int w = (int)(680 * s) + 2 * marg, h = (int)(440 * s) + 2 * marg;
             using var skugga = LagerFonster.Skugga(new Size(w, h), new RectangleF(marg, marg + 8 * s, 680 * s, 440 * s), 8 * s, 32 * s, Color.FromArgb(56, 6, 26, 70));
@@ -402,8 +421,10 @@ namespace DikteraTray
                 if (t > 5.65) app.Hamtar = Math.Min(1, 0.1 + (t - 5.65) / 1.8 * 0.9);
                 if (t > 7.6) app.ArRedo = true;
                 v.Mata();
+                // CA2000: using släpper den också när ett undantag kastas, vilket analysen inte ser här (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
                 using var fonster = v.RitaBild(s);
                 v.FilmMus(mus);
+                // CA2000: using släpper den också när ett undantag kastas, vilket analysen inte ser här (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
                 using var bmp = new Bitmap(w, h, PixelFormat.Format32bppArgb);
                 using (var g = Graphics.FromImage(bmp))
                 {
@@ -443,7 +464,7 @@ namespace DikteraTray
         public double? Hamtar = 0.47;
         public bool ArRedo = true;
         private TriggerMode _knapp = TriggerMode.F9;
-        private int _mik = 0;
+        private int _mik;
         private bool _baren = true, _auto = true;
         private readonly Ordlista _ord;
 

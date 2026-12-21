@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.Windows.Forms;
 using Diktera.Karna;
 
@@ -93,7 +94,7 @@ namespace DikteraTray
         {
             g.Clear(Color.White);
             // Vänster: cellen på korall
-            g.FillRectangle(new SolidBrush(Utseende.Korall), 0, 0, Vanster, Hh);
+            using (var vanster = new SolidBrush(Utseende.Korall)) g.FillRectangle(vanster, 0, 0, Vanster, Hh);
             var cell = new RectangleF((Vanster - 190) / 2, (Hh - 216) / 2, 190, 216);
             Ram(g, cell, 12, 2.5f, Utseende.Marin);
             Txt(g, "01", 500, 14, Utseende.Marin, cell.X + 16, cell.Y + 30);
@@ -248,10 +249,10 @@ namespace DikteraTray
                 case "fram": Fram(); return;
                 case "bak": Byt(_steg - 1); return;
             }
-            if (id.StartsWith("t")) { _app.ValjKnapp((TriggerMode)int.Parse(id.Substring(1))); Ror(); }
-            else if (id.StartsWith("mik"))
+            if (id.StartsWith('t')) { _app.ValjKnapp((TriggerMode)int.Parse(id.AsSpan(1), CultureInfo.InvariantCulture)); Ror(); }
+            else if (id.StartsWith("mik", StringComparison.Ordinal))
             {
-                int i = int.Parse(id.Substring(3));
+                int i = int.Parse(id.AsSpan(3), CultureInfo.InvariantCulture);
                 var lista = new List<(int Id, string Namn)> { (-1, "Standard i Windows") };
                 lista.AddRange(_app.Mikrofoner());
                 if (i < lista.Count) { _app.ValjMik(lista[i].Id, lista[i].Namn); _app.ProvaMik(true); }

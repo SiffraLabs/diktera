@@ -149,6 +149,7 @@ namespace DikteraTray
 
         public static Bitmap Rita(CellData d, float s, float ordHover, float instHover, out RectangleF ordlista, out RectangleF installningar)
         {
+            // CA2000: bilden går till den som ritar, som släpper den med using (https://learn.microsoft.com/dotnet/fundamentals/code-analysis/quality-rules/ca2000)
             var bmp = new Bitmap((int)Math.Ceiling(Bredd * s), (int)Math.Ceiling(Hojd * s), PixelFormat.Format32bppArgb);
             using var g = Utseende.Rityta(bmp);
             g.ScaleTransform(s, s);
@@ -222,6 +223,15 @@ namespace DikteraTray
             ordlista = new RectangleF((20 - 8) * s, 326 * s, (oB + 16) * s, 30 * s);
             installningar = new RectangleF((300 - iB - 8) * s, 326 * s, (iB + 16) * s, 30 * s);
             return bmp;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _takt.Dispose();
+            }
+            base.Dispose(disposing);
         }
     }
 }

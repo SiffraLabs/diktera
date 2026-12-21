@@ -139,7 +139,7 @@ namespace DikteraTray
                 if (h == null) return null;
                 return h.Value.Vol.GetMute(out bool m) == 0 ? m : null;
             }
-            catch { return null; }
+            catch (Exception e) when (e is COMException or InvalidCastException) { Logg.Upprepat("Mikrofonens läge i Windows gick inte att läsa", e.Message); return null; }
         }
 
         /// <summary>Slår på (eller av) mikrofonen i Windows, som mikrofonknappen gör. Sant när Windows tog emot det.</summary>
@@ -152,7 +152,7 @@ namespace DikteraTray
                 var ctx = Guid.Empty;
                 return h.Value.Vol.SetMute(tystad, ref ctx) == 0;
             }
-            catch { return false; }
+            catch (Exception e) when (e is COMException or InvalidCastException) { Logg.Fel("Mikrofonen gick inte att slå på i Windows", e); return false; }
         }
 
         /// <summary>
@@ -180,7 +180,7 @@ namespace DikteraTray
                     return h.Value.Id;
                 }
             }
-            catch { return null; }
+            catch (Exception e) when (e is COMException or InvalidCastException) { Logg.Fel("Mikrofonens läge i Windows gick inte att bevaka", e); return null; }
         }
     }
 }

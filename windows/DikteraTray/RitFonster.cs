@@ -357,7 +357,7 @@ namespace DikteraTray
         }
 
         /// <summary>Ett lager som tonas och glider in (sidbyten och steg): ritas i en egen bild och läggs på med alfa.</summary>
-        protected void Lager(Graphics g, RectangleF yta, double alfa, float dx, float dy, Action<Graphics> rita)
+        protected static void Lager(Graphics g, RectangleF yta, double alfa, float dx, float dy, Action<Graphics> rita)
         {
             if (alfa >= 0.999 && Math.Abs(dx) < 0.01 && Math.Abs(dy) < 0.01) { rita(g); return; }
             if (alfa <= 0.001) return;
@@ -403,8 +403,7 @@ namespace DikteraTray
         protected void PlaceraFalt(TextBox t, RectangleF r, float px = 13.5f)
         {
             float s = S;
-            var f = Utseende.Typsnitt(400, px * s);
-            if (t.Font.Size != f.Size) t.Font = f;
+            if (t.Font.Size != px * s) t.Font = Utseende.Typsnitt(400, px * s);
             int h = t.PreferredHeight;
             // TextBoxens text ligger lågt i sin höjd: lyft 2 px så att den står mitt för knappen bredvid
             t.Bounds = new Rectangle((int)Math.Round(r.X * s), (int)Math.Round(r.Y * s + (r.Height * s - h) / 2 - 2 * s), (int)Math.Round(r.Width * s), h);

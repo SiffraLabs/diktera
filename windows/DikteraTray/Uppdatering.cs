@@ -30,7 +30,7 @@ namespace DikteraTray
             using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("Diktera/" + nuvarande);
             http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
-            string json = await http.GetStringAsync(KallAdress, ct);
+            string json = await http.GetStringAsync(new Uri(KallAdress), ct);
             return Utgavor.Tolka(json);
         }
 
@@ -61,7 +61,7 @@ namespace DikteraTray
             string fil = Path.Combine(mapp, $"Diktera-Setup-{r.Version.ToString(3)}.exe");
             using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
             http.DefaultRequestHeaders.UserAgent.ParseAdd("Diktera");
-            using var svar = await http.GetAsync(r.FilUrl, HttpCompletionOption.ResponseHeadersRead, ct);
+            using var svar = await http.GetAsync(new Uri(r.FilUrl), HttpCompletionOption.ResponseHeadersRead, ct);
             svar.EnsureSuccessStatusCode();
             long total = svar.Content.Headers.ContentLength ?? r.Storlek;
             using (var ut = File.Create(fil))
