@@ -6,6 +6,7 @@ using System.Drawing.Text;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using Diktera.Karna;
 
 namespace DikteraTray
 {
@@ -52,9 +53,12 @@ namespace DikteraTray
                     _typsnitt.AddMemoryFont(minne, data.Length);
                     // Också för GDI, så att textfälten (TextBox) skriver i samma typsnitt
                     uint antal = 0;
-                    AddFontMemResourceEx(minne, (uint)data.Length, IntPtr.Zero, ref antal);
+                    Svar.InteNoll(AddFontMemResourceEx(minne, (uint)data.Length, IntPtr.Zero, ref antal).ToInt64(), "AddFontMemResourceEx");
                 }
-                catch { }
+                catch (Exception e) when (e is FileNotFoundException or ArgumentException or ExternalException)
+                {
+                    Logg.Fel($"Typsnittet Be Vietnam Pro {vikt}, Segoe UI tar dess plats", e);
+                }
             }
             FontFamily? Hitta(string namn)
             {

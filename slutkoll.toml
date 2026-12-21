@@ -1,0 +1,20 @@
+provnamn = ["test_*.py", "prova_*.py", "prova_*.mjs", "*Tests.cs"]
+
+karna = ["windows/Diktera.Karna/"]
+
+[typer]
+strang_javascript = true
+
+[[prov]]
+namn = "motorn"
+kor = "uv run --no-project --python 3.12 --with-requirements requirements-release.txt -- python -m pytest -q -p no:cacheprovider tests"
+snabb = true
+sekunder = 300
+miljo = { PYTHONPATH = "src", PYTHONDONTWRITEBYTECODE = "1" }
+
+[[prov]]
+namn = "appen"
+kor = "dotnet test --project windows/Diktera.Karna.Tests"
+snabb = true
+sekunder = 600
+miljo = { DOTNET_CLI_TELEMETRY_OPTOUT = "1", DOTNET_NOLOGO = "1", TESTINGPLATFORM_TELEMETRY_OPTOUT = "1" }

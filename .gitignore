@@ -6,8 +6,8 @@ build/
 *.spec
 .models/
 .pytest_cache/
-windows/DikteraTray/bin/
-windows/DikteraTray/obj/
+windows/*/bin/
+windows/*/obj/
 windows/installer/Output/
 *.log
 internt/

@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace DikteraTray
+namespace Diktera.Karna
 {
     /// <summary>En diktering i listan: texten som den skrevs och när den var klar.</summary>
     internal sealed record Diktering(string Text, DateTime Nar)
@@ -21,15 +21,17 @@ namespace DikteraTray
     /// <summary>
     /// De senaste dikteringarna, för menyn vid klockan: hamnade en diktering fel efter ett missklick
     /// skrivs den in igen med ett klick. Motorns delar samlas tills den säger att inspelningen är klar. Listan finns
-    /// bara medan Diktera körs och sparas aldrig på disken. Ren logik utan Windows, så att den går att prova var som helst.
+    /// bara medan Diktera körs och sparas aldrig på disken.
     /// </summary>
     internal sealed class Senaste
     {
+        /// <summary>Så många dikteringar sparas i listan.</summary>
         public const int Antal = 5;
 
         private readonly object _las = new object();
         private readonly StringBuilder _pagar = new StringBuilder();
-        private readonly List<Diktering> _lista = new List<Diktering>(); // nyaste först
+        /// <summary>Dikteringarna, nyaste först.</summary>
+        private readonly List<Diktering> _lista = new List<Diktering>();
 
         /// <summary>En del av dikteringen som pågår (motorns commit).</summary>
         public void Lagg(string text)

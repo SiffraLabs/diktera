@@ -35,3 +35,6 @@ jobs:
 
       - name: Build Windows Tray App
         run: dotnet build windows/DikteraTray/DikteraTray.csproj -c Release
+
+      - name: Test the core library (Diktera.Karna)
+        run: dotnet test --project windows/Diktera.Karna.Tests -c Release

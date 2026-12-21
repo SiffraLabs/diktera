@@ -5,6 +5,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Diktera.Karna;
 
 namespace DikteraTray
 {
@@ -202,7 +203,7 @@ namespace DikteraTray
 
         private void RitaPaSkarm()
         {
-            var skarm = _skarm ?? Screen.PrimaryScreen!;
+            var skarm = _skarm ?? Skarmar.Huvud;
             using var bild = Rita(_skala, out var knapp);
             _knapp = knapp;
             var yta = skarm.WorkingArea;
@@ -524,11 +525,14 @@ namespace DikteraTray
             {
                 var mitt = new Point(skarm.Bounds.Left + skarm.Bounds.Width / 2, skarm.Bounds.Top + skarm.Bounds.Height / 2);
                 IntPtr mon = MonitorFromPoint(mitt, 2);
-                if (GetDpiForMonitor(mon, 0, out uint dx, out _) == 0 && dx > 0) return dx / 96f;
+                if (Svar.Hr(GetDpiForMonitor(mon, 0, out uint dx, out _), "GetDpiForMonitor") && dx > 0) return dx / 96f;
             }
-            catch { }
+            catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { Logg.Fel("Skärmens skalning, 100 % gäller", e); }
             return 1f;
         }
+
+        /// <summary>Huvudskärmen, eller den första skärmen när Windows inte säger vilken som är huvudskärm.</summary>
+        public static Screen Huvud => Screen.PrimaryScreen ?? Screen.AllScreens[0];
 
         public static void TillForgrunden(IntPtr hwnd) => SetForegroundWindow(hwnd);
     }

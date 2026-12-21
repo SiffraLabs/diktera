@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using Diktera.Karna;
 
 namespace DikteraTray
 {
@@ -74,7 +75,7 @@ namespace DikteraTray
                 Klocka.Fast = 100; notis.VisaKlar("0.6.1"); Klocka.Fast = 200;
                 using (var n = notis.RitaBild(s, out _, out _)) n.Save(Path.Combine(mapp, $"ny-version-klar-{pct}.png"), ImageFormat.Png);
                 // Rutan med vad den nya versionen gör, och Sök efter ny version: söker, senaste, fel
-                string nytt = Nyheter.Inbyggda.Count > 0 ? Nyheter.Inbyggda[0].Text : "Sök efter ny version i menyn.";
+                string nytt = Inbyggt.Nyheter.Count > 0 ? Inbyggt.Nyheter[0].Text : "Sök efter ny version i menyn.";
                 Klocka.Fast = 100; notis.Visa("0.6.7", nytt); Klocka.Fast = 200;
                 using (var n = notis.RitaBild(s, out _, out _)) n.Save(Path.Combine(mapp, $"ny-version-nytt-{pct}.png"), ImageFormat.Png);
                 Klocka.Fast = 100; notis.Framsteg(0.43); Klocka.Fast = 200;

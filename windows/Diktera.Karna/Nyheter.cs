@@ -3,52 +3,50 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text.RegularExpressions;
 
-namespace DikteraTray
+namespace Diktera.Karna
 {
     /// <summary>En version och meningen om vad den gör.</summary>
     internal sealed record Nyhet(string Version, string Text);
 
     /// <summary>
     /// Vad varje version gör, ur NYHETER.md i förrådets rot (inbyggd i appen). Samma mening blir releasens text på
-    /// GitHub (.github/nyheter.py i bygget), och rutan om en ny version läser den ur releasen. Ren logik utan Windows.
+    /// GitHub (.github/nyheter.py i bygget), och rutan om en ny version läser den ur releasen.
     /// </summary>
-    internal static class Nyheter
+    internal static partial class Nyheter
     {
-        public const int Antal = 3; // så många visas under Om Diktera
+        /// <summary>Så många versioner visas under Om Diktera.</summary>
+        public const int Antal = 3;
 
-        private static List<Nyhet>? _inbyggda;
-
-        /// <summary>Versionerna i den här byggda appen, nyaste först.</summary>
-        public static List<Nyhet> Inbyggda
+        /// <summary>
+        /// Versionerna i en NYHETER.md, nyaste först. Saknas filen (resursen kom inte med i bygget) blir listan tom,
+        /// och loggen säger det.
+        /// </summary>
+        public static List<Nyhet> Las(Stream? fil)
         {
-            get
+            if (fil == null)
             {
-                if (_inbyggda != null) return _inbyggda;
-                try
-                {
-                    using var s = typeof(Nyheter).Assembly.GetManifestResourceStream("NYHETER.md");
-                    using var r = new StreamReader(s!);
-                    _inbyggda = Tolka(r.ReadToEnd());
-                }
-                catch { _inbyggda = new List<Nyhet>(); }
-                return _inbyggda;
+                Logg.Upprepat("NYHETER.md", "finns inte i appen");
+                return new List<Nyhet>();
             }
+            using var r = new StreamReader(fil);
+            return Tolka(r.ReadToEnd());
         }
 
         /// <summary>NYHETER.md: en rubrik "## &lt;version&gt;" per version och meningen under den.</summary>
         public static List<Nyhet> Tolka(string md)
         {
+            ArgumentNullException.ThrowIfNull(md);
             var ut = new List<Nyhet>();
             string? version = null;
             var rader = new List<string>();
             void Klar()
             {
-                if (version != null && rader.Count > 0) ut.Add(new Nyhet(version, string.Join(" ", rader)));
+                if (version != null && rader.Count > 0) ut.Add(new Nyhet(version, string.Join(' ', rader)));
                 rader.Clear();
             }
-            foreach (string rad in md.Replace("\r", "").Split('\n'))
+            foreach (string rad in md.Replace("\r", "", StringComparison.Ordinal).Split('\n'))
             {
-                var m = Regex.Match(rad, @"^##\s+[vV]?(\S+)");
+                var m = Rubrik().Match(rad);
                 if (m.Success) { Klar(); version = m.Groups[1].Value; }
                 else if (version != null && rad.Trim().Length > 0) rader.Add(rad.Trim());
             }
@@ -64,15 +62,18 @@ namespace DikteraTray
         {
             if (string.IsNullOrWhiteSpace(body)) return null;
             var rader = new List<string>();
-            foreach (string rad in body.Replace("\r", "").Split('\n'))
+            foreach (string rad in body.Replace("\r", "", StringComparison.Ordinal).Split('\n'))
             {
                 string t = rad.Trim();
-                if (t.Length == 0 || t.StartsWith("#") || t.StartsWith("**") || t.Contains("://")) continue;
+                if (t.Length == 0 || t.StartsWith('#') || t.StartsWith("**", StringComparison.Ordinal) || t.Contains("://", StringComparison.Ordinal)) continue;
                 rader.Add(t.TrimStart('-', '*', ' '));
             }
-            string text = string.Join(" ", rader).Trim();
+            string text = string.Join(' ', rader).Trim();
             if (text.Length == 0) return null;
-            return text.Length > 200 ? text.Substring(0, 199).TrimEnd() + "…" : text;
+            return text.Length > 200 ? string.Concat(text.AsSpan(0, 199).TrimEnd(), "…") : text;
         }
+
+        [GeneratedRegex(@"^##\s+[vV]?(\S+)")]
+        private static partial Regex Rubrik();
     }
 }

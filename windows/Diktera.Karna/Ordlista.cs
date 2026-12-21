@@ -5,11 +5,12 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
-namespace DikteraTray
+namespace Diktera.Karna
 {
     /// <summary>
     /// Ordlistan (replacements.json): det du säger och det som skrivs i stället. Ordningen i filen är listans ordning,
-    /// nyaste överst. Motorn läser om filen av sig själv när den ändras.
+    /// nyaste överst. Motorn läser om filen av sig själv när den ändras. Går filen inte att läsa eller spara säger
+    /// loggen varför, och <see cref="Ladda"/> och <see cref="Spara"/> svarar false.
     /// </summary>
     internal sealed class Ordlista
     {
@@ -22,17 +23,27 @@ namespace DikteraTray
             Ladda();
         }
 
-        public void Ladda()
+        public bool Ladda()
         {
             Ord.Clear();
+            if (!File.Exists(_fil)) return true;
             try
             {
-                if (!File.Exists(_fil)) return;
                 using var doc = JsonDocument.Parse(File.ReadAllText(_fil, Encoding.UTF8));
+                if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                {
+                    Logg.Upprepat("Ordlistan " + _fil, "är inte ett JSON-objekt");
+                    return false;
+                }
                 foreach (var p in doc.RootElement.EnumerateObject())
                     if (p.Value.ValueKind == JsonValueKind.String) Ord.Add((p.Name, p.Value.GetString() ?? ""));
+                return true;
             }
-            catch { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or JsonException)
+            {
+                Logg.Fel("Ordlistan gick inte att läsa", e);
+                return false;
+            }
         }
 
         public int Plats(string sagt) => Ord.FindIndex(o => string.Equals(o.Sagt, sagt, StringComparison.OrdinalIgnoreCase));
@@ -56,7 +67,8 @@ namespace DikteraTray
             if (i >= 0) Ord.RemoveAt(i);
         }
 
-        public void Spara()
+        /// <summary>Skriver hela listan till en ny fil och byter sedan ut den gamla, så att motorn aldrig läser en halv fil.</summary>
+        public bool Spara()
         {
             try
             {
@@ -70,8 +82,13 @@ namespace DikteraTray
                 string tmp = _fil + ".ny";
                 File.WriteAllBytes(tmp, ms.ToArray());
                 File.Move(tmp, _fil, overwrite: true);
+                return true;
             }
-            catch { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Logg.Fel("Ordlistan gick inte att spara", e);
+                return false;
+            }
         }
     }
 }

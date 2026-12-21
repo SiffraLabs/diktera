@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using Diktera.Karna;
 
 namespace DikteraTray
 {
@@ -117,7 +118,7 @@ namespace DikteraTray
         {
             if (_gar) return;
             _gar = true;
-            if (_igang++ == 0) timeBeginPeriod(1);
+            if (_igang++ == 0) Svar.Mm(timeBeginPeriod(1), "timeBeginPeriod");
             _timer.Start();
         }
 
@@ -126,7 +127,7 @@ namespace DikteraTray
             if (!_gar) return;
             _gar = false;
             _timer.Stop();
-            if (--_igang == 0) timeEndPeriod(1);
+            if (--_igang == 0) Svar.Mm(timeEndPeriod(1), "timeEndPeriod");
         }
 
         public void Dispose()

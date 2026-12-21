@@ -29,4 +29,7 @@
     <EmbeddedResource Include="..\..\NYHETER.md" LogicalName="NYHETER.md" />
     <None Include="Resurser\OFL.txt" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Diktera.Karna\Diktera.Karna.csproj" />
+  </ItemGroup>
 </Project>

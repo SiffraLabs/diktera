@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
+using Diktera.Karna;
 
 namespace DikteraTray
 {
@@ -671,7 +672,7 @@ namespace DikteraTray
         /// </summary>
         private void RitaNytt(Graphics g, float y, float w)
         {
-            var lista = Nyheter.Inbyggda;
+            var lista = Inbyggt.Nyheter;
             if (lista.Count == 0) return;
             const float Kol = 52, RadH = 18, Mellan = 10;
             using var f = F(400, 12.5f);

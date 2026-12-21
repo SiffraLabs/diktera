@@ -1,7 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text;
+using Diktera.Karna;
 
 namespace DikteraTray
 {
@@ -52,17 +52,19 @@ namespace DikteraTray
         {
             if (hwnd == _sett) return;
             _sett = hwnd;
-            var klass = new StringBuilder(128);
-            if (hwnd != IntPtr.Zero) GetClassName(hwnd, klass, klass.Capacity);
-            bool raknas = Raknas(hwnd, klass.ToString());
+            var buf = new char[128];
+            int langd = hwnd == IntPtr.Zero ? 0 : GetClassName(hwnd, buf, buf.Length);
+            if (hwnd != IntPtr.Zero) Svar.InteNoll(langd, "GetClassName", Marshal.GetLastPInvokeError());
+            string klass = new string(buf, 0, Math.Clamp(langd, 0, buf.Length));
+            bool raknas = Raknas(hwnd, klass);
             if (raknas) Fonster = hwnd;
-            Bytt?.Invoke(hwnd, klass.ToString(), raknas);
+            Bytt?.Invoke(hwnd, klass, raknas);
         }
 
         private bool Raknas(IntPtr hwnd, string klass)
         {
             if (hwnd == IntPtr.Zero || !IsWindowVisible(hwnd)) return false;
-            GetWindowThreadProcessId(hwnd, out uint pid);
+            if (!Svar.InteNoll(GetWindowThreadProcessId(hwnd, out uint pid), "GetWindowThreadProcessId", Marshal.GetLastPInvokeError())) return false;
             if (pid == (uint)_egenPid) return false;
             return Array.IndexOf(Skal, klass) < 0;
         }
@@ -103,7 +105,7 @@ namespace DikteraTray
         [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hwnd);
         [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr hwnd, int cmd);
-        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder namn, int max);
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)] [DllImport("user32.dll", SetLastError = true)] private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)] [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern int GetClassName(IntPtr hwnd, char[] namn, int max);
     }
 }

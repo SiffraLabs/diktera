@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Windows.Forms;
+using Diktera.Karna;
 
 namespace DikteraTray
 {
@@ -156,7 +157,7 @@ namespace DikteraTray
         {
             if (_in.Mal == 0 && !_in.Ror) { Hide(); return; }
             using var bild = RitaBild(_skala, out _hamta, out _senare);
-            var yta = (_skarm ?? Screen.PrimaryScreen!).WorkingArea;
+            var yta = (_skarm ?? Skarmar.Huvud).WorkingArea;
             int x = yta.Right - (int)Math.Round((12 + B + Marg) * _skala);
             int y = yta.Bottom - (int)Math.Round((12 + H + Marg - 8) * _skala);
             Visa(bild, new Point(x, y), (byte)Math.Round(255 * Math.Clamp(_in.Nu, 0, 1)));

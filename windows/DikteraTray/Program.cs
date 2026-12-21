@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -8,35 +9,16 @@ using System.IO;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Runtime.InteropServices;
+using System.Security;
 using System.Text;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
+using Diktera.Karna;
 
 namespace DikteraTray
 {
-    public enum TriggerMode
-    {
-        Mouse5,
-        Mouse4,
-        RightCtrl,
-        F9
-    }
-
-    public sealed class AppConfig
-    {
-        public string Trigger { get; set; } = "Mouse5";
-        public string MicName { get; set; } = "";
-        public string ServerUrl { get; set; } = "ws://127.0.0.1:8765";
-        public bool VisaBaren { get; set; } = true;
-        public string SenareVersion { get; set; } = "";
-        public DateTime SenareTid { get; set; }
-        public string OrdDatum { get; set; } = "";
-        public int OrdIDag { get; set; }
-    }
-
     internal sealed class TrayDictationApp : IDisposable, IAppen
     {
         // --- Win32 Constants ---
@@ -251,7 +233,7 @@ namespace DikteraTray
         private string _hamtatText = "";
         private string? _nyVersion;
         private string _nyVersionSida = "https://github.com/SiffraLabs/diktera/releases/latest";
-        private Uppdatering.Release? _release;
+        private Release? _release;
         private double? _uppdaterar;        // 0–1 medan den nya versionen hämtas
         private readonly StringBuilder _urklipp = new StringBuilder();
         private readonly Utmatning _utmatning; // texten ett tecken i taget i takten Jämn (Utmatning.cs)
@@ -276,13 +258,11 @@ namespace DikteraTray
             FlyttaFranDiktoFlow(Path.Combine(appData, "DiktoFlow"));
             _forstaStart = !File.Exists(_configPath);
             _visaCellen = visaCellen;
-            try { File.WriteAllText(_logPath, "", Encoding.UTF8); } catch { }
+            TomLoggen();
+            Logg.Koppla(m => Log(m));
 
-            _config = LoadConfig();
-            if (Enum.TryParse<TriggerMode>(_config.Trigger, true, out var parsedMode))
-            {
-                _triggerMode = parsedMode;
-            }
+            _config = Installningar.Las(_configPath);
+            _triggerMode = _config.Knapp;
 
             _waveProc = OnWaveInCallback;
 
@@ -303,38 +283,18 @@ namespace DikteraTray
                     string fran = Path.Combine(gammal, fil), till = Path.Combine(_appDataDir, fil);
                     if (File.Exists(fran) && !File.Exists(till)) File.Copy(fran, till);
                 }
-                catch { }
-            }
-        }
-
-        private AppConfig LoadConfig()
-        {
-            try
-            {
-                if (File.Exists(_configPath))
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    string json = File.ReadAllText(_configPath, Encoding.UTF8);
-                    var cfg = JsonSerializer.Deserialize<AppConfig>(json);
-                    if (cfg != null) return cfg;
+                    Logg.Fel(fil + " från DiktoFlow följde inte med", e);
                 }
             }
-            catch { }
-            return new AppConfig();
         }
 
         private void SaveConfig()
         {
-            try
-            {
-                _config.Trigger = _triggerMode.ToString();
-                _config.MicName = _micDeviceId == WAVE_MAPPER ? "" : _micName;
-                string json = JsonSerializer.Serialize(_config, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(_configPath, json, Encoding.UTF8);
-            }
-            catch (Exception ex)
-            {
-                Log("[FEL] Kunde inte spara config.json: " + ex.Message);
-            }
+            _config.Trigger = _triggerMode.ToString();
+            _config.MicName = _micDeviceId == WAVE_MAPPER ? "" : _micName;
+            Installningar.Spara(_config, _configPath);
         }
 
         private void EnsureDefaultReplacements()
@@ -345,17 +305,47 @@ namespace DikteraTray
                 string starter = "{\r\n  \"SAAS\": \"SaaS\",\r\n  \"Siffra Labs\": \"SiffraLabs\"\r\n}\r\n";
                 File.WriteAllText(_replacementsPath, starter, Encoding.UTF8);
             }
-            catch { }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Logg.Fel("Ordlistan att börja med gick inte att skapa", e);
+            }
         }
 
+        /// <summary>Loggen börjar tom vid varje start. Går den inte att tömma fortsätter den där den slutade.</summary>
+        private void TomLoggen()
+        {
+            try { File.WriteAllText(_logPath, "", Encoding.UTF8); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                Log("[FEL] Loggen gick inte att tömma vid starten: " + e.Message);
+            }
+        }
+
+        /// <summary>
+        /// Skriver en rad i diktera.log. Är filen låst (någon har den öppen för att skriva) räknas raderna som inte kom
+        /// med, och nästa rad som kommer fram säger hur många de var.
+        /// </summary>
         private void Log(string msg, DateTime? nar = null)
         {
             string line = (nar ?? DateTime.Now).ToString("HH:mm:ss.fff") + " " + msg;
             lock (_logLock)
             {
-                try { File.AppendAllText(_logPath, line + Environment.NewLine, Encoding.UTF8); } catch { }
+                try
+                {
+                    if (_loggBorta > 0)
+                        line = (nar ?? DateTime.Now).ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture)
+                            + $" [FEL] {_loggBorta} rader kom inte med i loggen (filen var låst)" + Environment.NewLine + line;
+                    File.AppendAllText(_logPath, line + Environment.NewLine, Encoding.UTF8);
+                    _loggBorta = 0;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    _loggBorta++;
+                }
             }
         }
+
+        private int _loggBorta;
 
         private void UpdateTrayState(string? statusText)
         {
@@ -397,18 +387,9 @@ namespace DikteraTray
             var (lage, prick) = _isRecording ? ("Spelar in", Utseende.PrickSpelar)
                 : _isConnected ? ("Redo", Utseende.PrickRedo)
                 : ("Laddar", Utseende.PrickLaddar);
-            int ord = _config.OrdDatum == DateTime.Today.ToString("yyyy-MM-dd") ? _config.OrdIDag : 0;
+            int ord = _config.OrdIDagen(DateTime.Today);
             string ordText = ord.ToString("N0", System.Globalization.CultureInfo.GetCultureInfo("sv-SE")) + " ord";
             return new CellData(lage, prick, TangentNamn(_triggerMode), _micName, ordText);
-        }
-
-        private void RaknaOrd(string text)
-        {
-            int antal = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
-            if (antal == 0) return;
-            string idag = DateTime.Today.ToString("yyyy-MM-dd");
-            if (_config.OrdDatum != idag) { _config.OrdDatum = idag; _config.OrdIDag = 0; }
-            _config.OrdIDag += antal;
         }
 
         private void VaxlaCellen()
@@ -451,7 +432,7 @@ namespace DikteraTray
                     _uiCtx?.Post(_ =>
                     {
                         if (_menyn == null) return;
-                        var yta = Screen.PrimaryScreen!.WorkingArea;
+                        var yta = Skarmar.Huvud.WorkingArea;
                         if (!_menyn.Oppen) VaxlaMenyn(new Point(yta.Right - 60, yta.Bottom + 20));
                         var r = _menyn.Ruta("sen:0");
                         var s = _menyn.Ruta("sok");
@@ -496,7 +477,7 @@ namespace DikteraTray
             bool framme = malet != null && malet.TaFram();
             Task.Run(() =>
             {
-                bool ok = framme && malet!.VantaPa(600);
+                bool ok = framme && malet != null && malet.VantaPa(600);
                 Thread.Sleep(60); // låt appen ge markören fokus innan tangenterna kommer
                 Log("[SENASTE] Skrivs in igen, " + text.Length + " tecken" + (ok ? "" : " (appen kom inte fram)"));
                 if (ok) SkrivEllerUrklipp(text);
@@ -504,7 +485,7 @@ namespace DikteraTray
                 {
                     _uiCtx?.Post(_ =>
                     {
-                        try { Clipboard.SetText(text); } catch { }
+                        LaggIUrklipp(text);
                         _baren?.Byt(BarLage.Fel);
                     }, null);
                 }
@@ -567,7 +548,10 @@ namespace DikteraTray
                     return true;
                 }
             }
-            catch { }
+            catch (SocketException e)
+            {
+                Logg.Skriv($"[SYS] Ingen motor svarar på port {port} ({e.SocketErrorCode})");
+            }
             return false;
         }
 
@@ -651,10 +635,13 @@ namespace DikteraTray
                 if (_serverProcess != null && !_serverProcess.HasExited)
                 {
                     _serverProcess.Kill(entireProcessTree: true);
-                    _serverProcess.WaitForExit(2000);
+                    if (!_serverProcess.WaitForExit(2000)) Logg.Skriv("[FEL] Motorn hade inte stängts efter 2 s");
                 }
             }
-            catch { }
+            catch (Exception e) when (e is Win32Exception or InvalidOperationException or NotSupportedException)
+            {
+                Logg.Fel("Motorn gick inte att stoppa", e);
+            }
             finally
             {
                 _serverProcess?.Dispose();
@@ -688,7 +675,10 @@ namespace DikteraTray
                     key.DeleteValue(AUTOSTART_VALUE_NAME, false);
                 }
             }
-            catch { }
+            catch (Exception e) when (e is SecurityException or UnauthorizedAccessException or IOException)
+            {
+                Logg.Fel("Starta med Windows gick inte att " + (enabled ? "slå på" : "stänga av"), e);
+            }
         }
 
         private void SelectTrigger(TriggerMode mode)
@@ -811,7 +801,7 @@ namespace DikteraTray
                     await Task.Delay(300);
                     _uiCtx?.Post(_ =>
                     {
-                        var yta = Screen.PrimaryScreen!.WorkingArea;
+                        var yta = Skarmar.Huvud.WorkingArea;
                         VaxlaMenyn(new Point(yta.Right - 60, yta.Bottom + 20));
                     }, null);
                 });
@@ -970,9 +960,19 @@ namespace DikteraTray
             Task.Run(() => Log(Ljudvolym.SattTystad(enhet, false) ? "[MIC] Slog på mikrofonen i Windows" : "[FEL] Kunde inte slå på mikrofonen i Windows"));
         }
 
-        private static void OppnaSekretess()
+        private static void OppnaSekretess() => Oppna("ms-settings:privacy-microphone");
+
+        /// <summary>Öppnar en adress eller fil i Windows. Går det inte (inget program för den) säger loggen det.</summary>
+        private static void Oppna(string vad, string? argument = null)
         {
-            try { Process.Start(new ProcessStartInfo("ms-settings:privacy-microphone") { UseShellExecute = true }); } catch { }
+            try
+            {
+                using var p = Process.Start(new ProcessStartInfo(vad, argument ?? "") { UseShellExecute = true });
+            }
+            catch (Exception e) when (e is Win32Exception or InvalidOperationException)
+            {
+                Logg.Fel(vad + " gick inte att öppna", e);
+            }
         }
 
         /// <summary>Motorn har skrivit ut det sista: bocken med antal ord, eller Baren ner om inget sades.</summary>
@@ -1122,7 +1122,6 @@ namespace DikteraTray
         private bool _rutanVantar;   // en ny version hittades under en diktering: rutan visas när den är klar
         private int _soker;          // 1 medan Sök efter ny version väntar på GitHub
         /// <summary>Efter Senare frågar rutan om samma version igen tidigast nästa dag.</summary>
-        private static readonly TimeSpan FragaIgenEfter = TimeSpan.FromHours(20);
         private readonly SemaphoreSlim _kollaNu = new SemaphoreSlim(0, 1);
         private string _kollaOrsak = "";
         private DateTime _senastKollad = DateTime.MinValue;
@@ -1131,7 +1130,8 @@ namespace DikteraTray
         private void KollaSnart(string orsak)
         {
             _kollaOrsak = orsak;
-            try { _kollaNu.Release(); } catch (SemaphoreFullException) { }
+            try { _kollaNu.Release(); }
+            catch (SemaphoreFullException) { Log($"[SYS] Ser redan efter en ny version, också för: {orsak}"); }
         }
 
         /// <summary>
@@ -1169,19 +1169,17 @@ namespace DikteraTray
             try
             {
                 var r = await Uppdatering.Hamta(Version, _cts.Token);
-                if (ArNyare(r))
+                if (r != null && Utgavor.ArNyare(Version, r))
                 {
-                    LoggaNy(r!, orsak);
-                    _uiCtx?.Post(_ => NyVersionFunnen(r!, manuell: false), null);
+                    LoggaNy(r, orsak);
+                    _uiCtx?.Post(_ => NyVersionFunnen(r, manuell: false), null);
                 }
                 else Log($"[SYS] Ingen ny version (sett efter: {orsak})");
             }
             catch (Exception ex) { Log($"[SYS] Kunde inte se efter ny version ({orsak}): " + ex.Message); }
         }
 
-        private bool ArNyare(Uppdatering.Release? r) => r != null && System.Version.TryParse(Version, out var nu) && r.Version > nu;
-
-        private void LoggaNy(Uppdatering.Release r, string orsak) =>
+        private void LoggaNy(Release r, string orsak) =>
             Log($"[SYS] Ny version finns: {r.Version.ToString(3)} (sett efter: {orsak})" + (r.FilUrl != null ? ", installationsfil " + r.FilUrl : ", utan installationsfil")
                 + (r.Nytt != null ? $", nytt: {r.Nytt}" : ", ingen text om vad som är nytt"));
 
@@ -1190,7 +1188,7 @@ namespace DikteraTray
         /// versionen gör. Efter Senare frågar den om samma version tidigast nästa dag, utom när man själv sökt.
         /// Pågår en diktering, eller släpptes knappen nyss, väntar rutan tills dikteringen är klar.
         /// </summary>
-        private void NyVersionFunnen(Uppdatering.Release r, bool manuell)
+        private void NyVersionFunnen(Release r, bool manuell)
         {
             string nyText = r.Version.ToString(3);
             _nyVersion = nyText;
@@ -1199,7 +1197,7 @@ namespace DikteraTray
             _fonster?.Uppdatera();
             if (_uppdaterar != null) return;
             if (manuell) { _notis?.Visa(nyText, r.Nytt); return; }
-            bool senare = _config.SenareVersion == nyText && DateTime.UtcNow - _config.SenareTid < FragaIgenEfter;
+            bool senare = Utgavor.SagtSenare(nyText, _config.SenareVersion, _config.SenareTid, DateTime.UtcNow);
             if (senare || _notis?.Visar == nyText) return;
             if (Dikterar)
             {
@@ -1237,15 +1235,15 @@ namespace DikteraTray
             var klocka = Stopwatch.StartNew();
             Task.Run(async () =>
             {
-                Uppdatering.Release? r = null;
+                Release? r = null;
                 string? fel = null;
                 try { r = await Uppdatering.Hamta(Version, _cts.Token); }
                 catch (Exception ex) { fel = ex.Message; }
                 // Söker står kvar minst 0,6 s, så att kortet inte blinkar förbi när GitHub svarar fort
                 if (klocka.ElapsedMilliseconds < 600) await Task.Delay(600 - (int)klocka.ElapsedMilliseconds);
-                bool ny = fel == null && ArNyare(r);
+                bool ny = fel == null && Utgavor.ArNyare(Version, r);
                 if (fel != null) Log("[SYS] Kunde inte se efter ny version (menyn): " + fel);
-                else if (ny) LoggaNy(r!, "menyn");
+                else if (ny && r != null) LoggaNy(r, "menyn");
                 else Log($"[SYS] Ingen ny version (sett efter: menyn), {Version} är den senaste");
                 _uiCtx?.Post(_ =>
                 {
@@ -1303,10 +1301,10 @@ namespace DikteraTray
                 {
                     // Rutan kan ha visats för flera timmar sedan, och en nyare version kan ha kommit sedan dess. GitHub
                     // tillfrågas igen vid klicket, så att den senaste installeras direkt och inte en version i taget.
-                    Uppdatering.Release? farsk = null;
+                    Release? farsk = null;
                     try { farsk = await Uppdatering.Hamta(Version, _cts.Token); }
                     catch (Exception ex) { Log("[UPP] Kunde inte se efter en nyare version, tar " + r.Version.ToString(3) + ": " + ex.Message); }
-                    var vald = Uppdatering.Senaste(r, farsk);
+                    var vald = Utgavor.Valj(r, farsk);
                     if (vald != r)
                     {
                         Log($"[UPP] {vald.Version.ToString(3)} har kommit sedan rutan visade {r.Version.ToString(3)}, tar den");
@@ -1353,7 +1351,7 @@ namespace DikteraTray
 
         private void OppnaSidan()
         {
-            try { Process.Start(new ProcessStartInfo(_nyVersionSida) { UseShellExecute = true }); } catch { }
+            Oppna(_nyVersionSida);
         }
 
         // --- IAppen: det fönstren behöver ---
@@ -1394,11 +1392,11 @@ namespace DikteraTray
         public bool MotornStartar => _motornStartar;
         public void VisaLogg()
         {
-            try { Process.Start(new ProcessStartInfo("notepad.exe", $"\"{_logPath}\"") { UseShellExecute = true }); } catch { }
+            Oppna("notepad.exe", $"\"{_logPath}\"");
         }
         public void OppnaGithub()
         {
-            try { Process.Start(new ProcessStartInfo("https://github.com/SiffraLabs/diktera") { UseShellExecute = true }); } catch { }
+            Oppna("https://github.com/SiffraLabs/diktera");
         }
         public void Avsluta()
         {
@@ -1463,8 +1461,9 @@ namespace DikteraTray
 
         private void SpelaLjudfil(CancellationToken ct)
         {
+            if (_ljudfil == null) return;
             byte[] wav;
-            try { wav = File.ReadAllBytes(_ljudfil!); }
+            try { wav = File.ReadAllBytes(_ljudfil); }
             catch (Exception ex) { Log("[FEL] Ljudfilen: " + ex.Message); return; }
             int pos = 12, data = -1, langd = 0;
             while (pos + 8 <= wav.Length)
@@ -1541,17 +1540,26 @@ namespace DikteraTray
                 uint hdrSize = (uint)Marshal.SizeOf(typeof(WAVEHDR));
                 _hdrPtrs = new IntPtr[NUM_BUFFERS];
                 _bufPtrs = new IntPtr[NUM_BUFFERS];
+                int koade = 0;
+                uint fel = 0;
                 for (int i = 0; i < NUM_BUFFERS; i++)
                 {
                     _bufPtrs[i] = Marshal.AllocHGlobal(bitBytes);
                     _hdrPtrs[i] = Marshal.AllocHGlobal((int)hdrSize);
                     var hdr = new WAVEHDR { lpData = _bufPtrs[i], dwBufferLength = (uint)bitBytes };
                     Marshal.StructureToPtr(hdr, _hdrPtrs[i], false);
-                    waveInPrepareHeader(_hWaveIn, _hdrPtrs[i], hdrSize);
-                    waveInAddBuffer(_hWaveIn, _hdrPtrs[i], hdrSize);
+                    uint svar = waveInPrepareHeader(_hWaveIn, _hdrPtrs[i], hdrSize);
+                    if (Svar.Mm(svar, "waveInPrepareHeader") && Svar.Mm(svar = waveInAddBuffer(_hWaveIn, _hdrPtrs[i], hdrSize), "waveInAddBuffer")) koade++;
+                    else fel = svar;
                 }
-                waveInStart(_hWaveIn);
-                Log("[MIC] Spelar in...");
+                if (koade == 0 || !Svar.Mm(fel = waveInStart(_hWaveIn), "waveInStart"))
+                {
+                    Log("[FEL] Mikrofonen öppnades men gick inte att starta, inspelningen stoppas");
+                    StopRecording();
+                    VisaMikFel(Mikrofonen.Besked(fel));
+                    return;
+                }
+                Log("[MIC] Spelar in" + (koade < NUM_BUFFERS ? $" med {koade} av {NUM_BUFFERS} buffertar..." : "..."));
             }
         }
 
@@ -1570,7 +1578,7 @@ namespace DikteraTray
             if (_isRecording && _hWaveIn != IntPtr.Zero)
             {
                 uint hdrSize = (uint)Marshal.SizeOf(typeof(WAVEHDR));
-                waveInAddBuffer(_hWaveIn, dwParam1, hdrSize);
+                Svar.Mm(waveInAddBuffer(_hWaveIn, dwParam1, hdrSize), "waveInAddBuffer under inspelningen");
             }
         }
 
@@ -1592,8 +1600,8 @@ namespace DikteraTray
                 IntPtr hwi = _hWaveIn;
                 _hWaveIn = IntPtr.Zero;
 
-                waveInStop(hwi);
-                waveInReset(hwi);
+                Svar.Mm(waveInStop(hwi), "waveInStop");
+                Svar.Mm(waveInReset(hwi), "waveInReset");
                 uint hdrSize = (uint)Marshal.SizeOf(typeof(WAVEHDR));
                 if (_hdrPtrs != null && _bufPtrs != null)
                 {
@@ -1601,7 +1609,7 @@ namespace DikteraTray
                     {
                         if (_hdrPtrs[i] != IntPtr.Zero)
                         {
-                            waveInUnprepareHeader(hwi, _hdrPtrs[i], hdrSize);
+                            Svar.Mm(waveInUnprepareHeader(hwi, _hdrPtrs[i], hdrSize), "waveInUnprepareHeader");
                             Marshal.FreeHGlobal(_hdrPtrs[i]);
                         }
                         if (_bufPtrs[i] != IntPtr.Zero)
@@ -1610,7 +1618,7 @@ namespace DikteraTray
                         }
                     }
                 }
-                waveInClose(hwi);
+                Svar.Mm(waveInClose(hwi), "waveInClose");
                 _hdrPtrs = null;
                 _bufPtrs = null;
                 _omsamplare = null;
@@ -1696,42 +1704,34 @@ namespace DikteraTray
                     sb.Append(Encoding.UTF8.GetString(buf, 0, result.Count));
                 } while (!result.EndOfMessage);
 
-                try
+                var svar = Motorsvar.Tolka(sb.ToString());
+                if (svar?.Typ == Motorsvarstyp.Text)
                 {
-                    using var doc = JsonDocument.Parse(sb.ToString());
-                    if (!doc.RootElement.TryGetProperty("type", out var typeProp)) continue;
-                    string? msgType = typeProp.GetString();
-
-                    if (msgType == "commit" && doc.RootElement.TryGetProperty("text", out var textProp))
+                    string text = svar.Text;
+                    double topp = Volatile.Read(ref _toppNu);
+                    if (text.Length > 0 && topp < TystDb)
+                        Log($"[TXT] Struken, mikrofonen gav nästan inget ljud ({topp:0} dBFS), {text.Length} tecken");
+                    else if (text.Length > 0)
                     {
-                        string? text = textProp.GetString();
-                        double topp = Volatile.Read(ref _toppNu);
-                        if (!string.IsNullOrEmpty(text) && topp < TystDb)
-                            Log($"[TXT] Struken, mikrofonen gav nästan inget ljud ({topp:0} dBFS), {text.Length} tecken");
-                        else if (!string.IsNullOrEmpty(text))
-                        {
-                            Log($"[TXT] {text.Length} tecken"); // aldrig själva texten i loggen
-                            _utmatning.Lagg(text);
-                            _senaste.Lagg(text);
-                            RaknaOrd(text);
-                            Interlocked.Add(ref _sessionOrd, text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length);
-                            UpdateTrayState(null);
-                        }
-                    }
-                    else if (msgType == "done")
-                    {
-                        _senaste.Klar(DateTime.Now);
-                        // Bocken först när sista tecknet är skrivet
-                        _utmatning.NarTom(() => _uiCtx?.Post(_ => SkrivetKlart(), null));
-                    }
-                    else if (msgType == "ready")
-                    {
-                        string model = doc.RootElement.TryGetProperty("model", out var m) ? (m.GetString() ?? "") : "";
-                        Log("[WS] Redo: " + model);
-                        UpdateTrayState("Redo (" + model + ")");
+                        Log($"[TXT] {text.Length} tecken"); // aldrig själva texten i loggen
+                        _utmatning.Lagg(text);
+                        _senaste.Lagg(text);
+                        _config.RaknaOrd(text, DateTime.Today);
+                        Interlocked.Add(ref _sessionOrd, Installningar.AntalOrd(text));
+                        UpdateTrayState(null);
                     }
                 }
-                catch { }
+                else if (svar?.Typ == Motorsvarstyp.Klar)
+                {
+                    _senaste.Klar(DateTime.Now);
+                    // Bocken först när sista tecknet är skrivet
+                    _utmatning.NarTom(() => _uiCtx?.Post(_ => SkrivetKlart(), null));
+                }
+                else if (svar?.Typ == Motorsvarstyp.Redo)
+                {
+                    Log("[WS] Redo: " + svar.Text);
+                    UpdateTrayState("Redo (" + svar.Text + ")");
+                }
             }
         }
 
@@ -1749,14 +1749,21 @@ namespace DikteraTray
             Log("[FEL] Texten gick inte att skriva, lagd i Urklipp");
             _uiCtx?.Post(_ =>
             {
-                try { Clipboard.SetText(allt); } catch { }
+                LaggIUrklipp(allt);
                 _baren?.Byt(BarLage.Fel);
             }, null);
             return false;
         }
 
+        /// <summary>Lägger texten i Urklipp. Håller en annan app Urklipp just då säger loggen det.</summary>
+        private static void LaggIUrklipp(string text)
+        {
+            try { Clipboard.SetText(text); }
+            catch (ExternalException e) { Logg.Fel("Texten gick inte att lägga i Urklipp", e); }
+        }
+
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)] [DllImport("user32.dll", SetLastError = true)] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
         [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
         [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
         [DllImport("advapi32.dll")] private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
@@ -1776,32 +1783,43 @@ namespace DikteraTray
         private static bool ArSkyddad(IntPtr fonster)
         {
             if (_jagUpphojd || fonster == IntPtr.Zero) return false;
-            GetWindowThreadProcessId(fonster, out uint pid);
+            if (!Fonstrets(fonster, out uint pid)) return false;
             IntPtr h = OpenProcess(0x1000, false, pid);
             if (h == IntPtr.Zero) return false;
             try { return Upphojd(h); }
             finally { CloseHandle(h); }
         }
 
+        /// <summary>Processen som äger fönstret. False när fönstret inte finns längre (stängt under tiden), som loggen säger.</summary>
+        private static bool Fonstrets(IntPtr fonster, out uint pid) =>
+            Svar.InteNoll(GetWindowThreadProcessId(fonster, out pid), "GetWindowThreadProcessId", Marshal.GetLastWin32Error());
+
         /// <summary>Appens namn för Klart-raden ("i Outlook"): filens beskrivning utan "Microsoft".</summary>
         private static string AppNamn(IntPtr fonster)
         {
             try
             {
-                if (fonster == IntPtr.Zero) return "";
-                GetWindowThreadProcessId(fonster, out uint pid);
+                if (fonster == IntPtr.Zero || !Fonstrets(fonster, out uint pid)) return "";
                 if (pid == (uint)Environment.ProcessId) return "";
                 using var p = Process.GetProcessById((int)pid);
-                string namn = "";
-                try { namn = p.MainModule?.FileVersionInfo.FileDescription?.Trim() ?? ""; } catch { }
-                if (namn.Length == 0 || namn.Length > 22) namn = p.ProcessName;
-                foreach (string bort in new[] { "Microsoft ", "Google ", "Mozilla " })
-                    if (namn.StartsWith(bort, StringComparison.OrdinalIgnoreCase) && namn.Length > bort.Length + 2) namn = namn.Substring(bort.Length);
-                if (namn.Equals("explorer", StringComparison.OrdinalIgnoreCase) || namn.Equals("Windows Explorer", StringComparison.OrdinalIgnoreCase)) namn = "Utforskaren";
-                if (namn.Length > 0 && char.IsLower(namn[0])) namn = char.ToUpper(namn[0]) + namn.Substring(1);
-                return namn.Length > 22 ? "" : namn;
+                return Appnamn.Stada(Beskrivning(p), p.ProcessName);
             }
-            catch { return ""; }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+            {
+                Logg.Fel("Appens namn för Klart-raden", e);
+                return "";
+            }
+        }
+
+        /// <summary>Filens beskrivning ("Microsoft Outlook"). Tom när Windows inte låter Diktera läsa den (en app som körs som administratör).</summary>
+        private static string Beskrivning(Process p)
+        {
+            try { return p.MainModule?.FileVersionInfo.FileDescription ?? ""; }
+            catch (Exception e) when (e is Win32Exception or InvalidOperationException or NotSupportedException)
+            {
+                Logg.Fel("Appens beskrivning gick inte att läsa (" + p.ProcessName + ")", e);
+                return "";
+            }
         }
 
         private static bool TypeUnicode(string text)

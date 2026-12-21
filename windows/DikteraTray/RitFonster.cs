@@ -3,8 +3,10 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Diktera.Karna;
 
 namespace DikteraTray
 {
@@ -67,7 +69,8 @@ namespace DikteraTray
             AutoScaleMode = AutoScaleMode.None;
             BackColor = Color.White;
             KeyPreview = true;
-            try { Icon = Utseende.Ikon("diktera.ico", 32); } catch { }
+            try { Icon = Utseende.Ikon("diktera.ico", 32); }
+            catch (Exception e) when (e is FileNotFoundException or ArgumentException) { Logg.Fel("Fönstrets ikon", e); }
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.OptimizedDoubleBuffer
                 | ControlStyles.ResizeRedraw, true);
             _takt = new Takt(() => { Invalidate(); return L.Ror || RorSig(); });
@@ -93,9 +96,13 @@ namespace DikteraTray
         {
             base.OnHandleCreated(e);
             int hörn = DWMWCP_ROUND;
-            try { DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref hörn, 4); } catch { }
             var m = new MARGINS { l = 0, r = 0, t = 0, b = 1 };
-            try { DwmExtendFrameIntoClientArea(Handle, ref m); } catch { }
+            try
+            {
+                Svar.Hr(DwmSetWindowAttribute(Handle, DWMWA_WINDOW_CORNER_PREFERENCE, ref hörn, 4), "DwmSetWindowAttribute (rundade hörn)");
+                Svar.Hr(DwmExtendFrameIntoClientArea(Handle, ref m), "DwmExtendFrameIntoClientArea");
+            }
+            catch (Exception fel) when (fel is DllNotFoundException or EntryPointNotFoundException) { Logg.Fel("Fönstrets ram ritas av Windows", fel); }
         }
 
         protected override void OnDpiChanged(DpiChangedEventArgs e)

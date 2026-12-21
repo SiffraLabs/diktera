@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using Diktera.Karna;
 
 namespace DikteraTray
 {
@@ -58,11 +59,16 @@ namespace DikteraTray
                     _buf[i] = Marshal.AllocHGlobal(BYTES);
                     _hdr[i] = Marshal.AllocHGlobal((int)storlek);
                     Marshal.StructureToPtr(new WAVEHDR { lpData = _buf[i], dwBufferLength = (uint)BYTES }, _hdr[i], false);
-                    waveInPrepareHeader(_h, _hdr[i], storlek);
-                    waveInAddBuffer(_h, _hdr[i], storlek);
+                    if (Svar.Mm(waveInPrepareHeader(_h, _hdr[i], storlek), "waveInPrepareHeader i mikrofonprovet"))
+                        Svar.Mm(waveInAddBuffer(_h, _hdr[i], storlek), "waveInAddBuffer i mikrofonprovet");
                 }
                 _gar = true;
-                waveInStart(_h);
+                uint start = waveInStart(_h);
+                if (!Svar.Mm(start, "waveInStart i mikrofonprovet"))
+                {
+                    StoppaInne();
+                    Besked = Mikrofonen.Besked(start);
+                }
             }
         }
 
@@ -78,16 +84,16 @@ namespace DikteraTray
             if (_h == IntPtr.Zero) return;
             IntPtr h = _h;
             _h = IntPtr.Zero;
-            waveInReset(h);
+            Svar.Mm(waveInReset(h), "waveInReset i mikrofonprovet");
             uint storlek = (uint)Marshal.SizeOf<WAVEHDR>();
             for (int i = 0; i < _hdr.Length; i++)
             {
-                waveInUnprepareHeader(h, _hdr[i], storlek);
+                Svar.Mm(waveInUnprepareHeader(h, _hdr[i], storlek), "waveInUnprepareHeader i mikrofonprovet");
                 Marshal.FreeHGlobal(_hdr[i]);
                 Marshal.FreeHGlobal(_buf[i]);
             }
             _hdr = Array.Empty<IntPtr>(); _buf = Array.Empty<IntPtr>();
-            waveInClose(h);
+            Svar.Mm(waveInClose(h), "waveInClose i mikrofonprovet");
             Enhet = int.MinValue;
         }
 
@@ -108,7 +114,7 @@ namespace DikteraTray
                 double lin = Math.Clamp((db - (_topp - 30)) / 30, 0, 1);
                 Niva = (float)lin;
             }
-            if (_gar && _h != IntPtr.Zero) waveInAddBuffer(_h, p1, (uint)Marshal.SizeOf<WAVEHDR>());
+            if (_gar && _h != IntPtr.Zero) Svar.Mm(waveInAddBuffer(_h, p1, (uint)Marshal.SizeOf<WAVEHDR>()), "waveInAddBuffer under mikrofonprovet");
         }
 
         public void Dispose() => Stoppa();

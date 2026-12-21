@@ -2,6 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
+using Diktera.Karna;
 
 namespace DikteraTray
 {
@@ -223,12 +224,12 @@ namespace DikteraTray
         {
             uint huvud = (uint)Marshal.SizeOf<RAWINPUTHEADER>();
             uint storlek = 0;
-            GetRawInputData(hRaw, RID_INPUT, IntPtr.Zero, ref storlek, huvud);
+            if (!Svar.Antal(GetRawInputData(hRaw, RID_INPUT, IntPtr.Zero, ref storlek, huvud), 0, "GetRawInputData (storleken)")) return;
             if (storlek == 0 || storlek > 1024) return;
             IntPtr buf = Marshal.AllocHGlobal((int)storlek);
             try
             {
-                if (GetRawInputData(hRaw, RID_INPUT, buf, ref storlek, huvud) != storlek) return;
+                if (!Svar.Antal(GetRawInputData(hRaw, RID_INPUT, buf, ref storlek, huvud), storlek, "GetRawInputData")) return;
                 uint typ = (uint)Marshal.ReadInt32(buf, 0);
                 int d = (int)huvud;
                 var lage = _lage;
@@ -296,7 +297,8 @@ namespace DikteraTray
             {
                 if (m.Msg == WM_INPUT)
                 {
-                    try { _knappen.Radata(m.LParam); } catch { }
+                    try { _knappen.Radata(m.LParam); }
+                    catch (InvalidOperationException e) { Diktera.Karna.Logg.Fel("Rådatan från knappen", e); }
                 }
                 else if (m.Msg == WM_TIMER)
                 {

@@ -1,5 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
+using Diktera.Karna;
 
 namespace DikteraTray
 {
@@ -73,7 +74,7 @@ namespace DikteraTray
                     bool tystad = Marshal.ReadInt32(data, 16) != 0;
                     if (System.Threading.Interlocked.Exchange(ref _senast, tystad ? 1 : 0) != (tystad ? 1 : 0)) Andrad?.Invoke(tystad);
                 }
-                catch { }
+                catch (InvalidOperationException e) { Logg.Fel("Beskedet om mikrofonens mute-läge", e); }
                 return 0;
             }
         }
@@ -167,7 +168,11 @@ namespace DikteraTray
                 lock (_las)
                 {
                     if (_bevakadId == h.Value.Id) return null;
-                    if (_bevakad != null && _lyssnare != null) { try { _bevakad.UnregisterControlChangeNotify(_lyssnare); } catch { } }
+                    if (_bevakad != null && _lyssnare != null)
+                    {
+                        try { Svar.Hr(_bevakad.UnregisterControlChangeNotify(_lyssnare), "UnregisterControlChangeNotify"); }
+                        catch (COMException e) { Logg.Fel("Bevakningen av förra mikrofonen gick inte att stänga", e); }
+                    }
                     _lyssnare = new Lyssnare();
                     _bevakad = h.Value.Vol;
                     _bevakadId = h.Value.Id;

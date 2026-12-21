@@ -44,6 +44,9 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Run C# tests before packaging
+        run: dotnet test --project windows/Diktera.Karna.Tests -c Release
+
       - name: Publish Diktera.exe (Windows Tray)
         run: |
           dotnet publish windows/DikteraTray/DikteraTray.csproj `

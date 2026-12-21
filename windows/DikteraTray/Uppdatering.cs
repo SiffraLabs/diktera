@@ -3,15 +3,16 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
 using System.Security.Cryptography;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Diktera.Karna;
 
 namespace DikteraTray
 {
     /// <summary>
     /// Ny version från GitHub. Diktera ser efter själv 20 s efter start, var fjärde timme och när datorn vaknat
-    /// (Program.KollaVersion). Med ett klick på Uppdatera frågas GitHub igen efter den senaste releasen (rutan kan ha
+    /// (Program.KollaVersion). Besluten (vad GitHub svarade, om versionen är nyare, om filen stämmer) ligger i
+    /// Diktera.Karna (Utgavor), med prov. Med ett klick på Uppdatera frågas GitHub igen efter den senaste releasen (rutan kan ha
     /// visats för flera timmar sedan), installationsfilen hämtas ur den, storleken och kontrollsumman (sha256 som
     /// GitHub räknat fram) jämförs, och filen körs tyst. Diktera stänger sig själv, installationen väntar på det, byter
     /// filerna utan att visa något fönster och startar Diktera igen med --uppdaterad. Ordlistan och inställningarna
@@ -22,12 +23,6 @@ namespace DikteraTray
     {
         public const string Adress = "https://api.github.com/repos/SiffraLabs/diktera/releases/latest";
 
-        /// <summary>
-        /// Det som finns på GitHub: versionen, sidan, installationsfilen (om releasen har en) och meningen om vad
-        /// versionen gör (releasens text, ur NYHETER.md; null för releaser utan text).
-        /// </summary>
-        public sealed record Release(Version Version, string Sida, string? FilUrl, long Storlek, string? Sha256, string? Nytt = null);
-
         public static string KallAdress => Environment.GetEnvironmentVariable("DIKTERA_UPPDATERING_URL") ?? Adress;
 
         public static async Task<Release?> Hamta(string nuvarande, CancellationToken ct)
@@ -36,42 +31,8 @@ namespace DikteraTray
             http.DefaultRequestHeaders.UserAgent.ParseAdd("Diktera/" + nuvarande);
             http.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
             string json = await http.GetStringAsync(KallAdress, ct);
-            return Tolka(json);
+            return Utgavor.Tolka(json);
         }
-
-        /// <summary>Läser GitHubs svar om senaste releasen. Installationsfilen heter Diktera-Setup-&lt;version&gt;.exe.</summary>
-        public static Release? Tolka(string json)
-        {
-            using var doc = JsonDocument.Parse(json);
-            var rot = doc.RootElement;
-            string tagg = rot.GetProperty("tag_name").GetString() ?? "";
-            if (!Version.TryParse(tagg.TrimStart('v', 'V'), out var v)) return null;
-            string sida = rot.TryGetProperty("html_url", out var u) ? u.GetString() ?? "" : "";
-            string? url = null, sha = null;
-            long storlek = 0;
-            if (rot.TryGetProperty("assets", out var filer) && filer.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var f in filer.EnumerateArray())
-                {
-                    string namn = f.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
-                    if (!namn.StartsWith("Diktera-Setup-", StringComparison.OrdinalIgnoreCase) || !namn.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
-                    url = f.TryGetProperty("browser_download_url", out var b) ? b.GetString() : null;
-                    storlek = f.TryGetProperty("size", out var s) && s.TryGetInt64(out long sl) ? sl : 0;
-                    string dig = f.TryGetProperty("digest", out var d) ? d.GetString() ?? "" : "";
-                    if (dig.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) sha = dig.Substring(7).ToLowerInvariant();
-                    break;
-                }
-            }
-            string? nytt = rot.TryGetProperty("body", out var bd) && bd.ValueKind == JsonValueKind.String ? Nyheter.UrRelease(bd.GetString()) : null;
-            return new Release(v, sida, url, storlek, sha, nytt);
-        }
-
-        /// <summary>
-        /// Vilken release som ska installeras vid klicket på Uppdatera: den som GitHub säger är senaste just nu (farsk),
-        /// om den har en installationsfil och inte är äldre än den rutan visade (sparad); annars den sparade.
-        /// </summary>
-        public static Release Senaste(Release sparad, Release? farsk) =>
-            farsk != null && farsk.FilUrl != null && farsk.Version >= sparad.Version ? farsk : sparad;
 
         /// <summary>
         /// Går det att uppdatera på plats? Bara när Diktera kör där installationsfilen lägger den
@@ -118,18 +79,26 @@ namespace DikteraTray
                     if (total > 0) framsteg(Math.Min(1, (double)har / total));
                 }
                 sha.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-                string summa = Convert.ToHexString(sha.Hash!).ToLowerInvariant();
-                string? fel = r.Storlek > 0 && har != r.Storlek ? $"Fel storlek: {har} av {r.Storlek} byte"
-                    : r.Sha256 != null && summa != r.Sha256 ? "Kontrollsumman stämmer inte" : null;
+                string summa = Convert.ToHexString(sha.Hash ?? Array.Empty<byte>());
+                string? fel = Utgavor.Kontrollera(r, har, summa);
                 if (fel != null)
                 {
                     ut.Close();
-                    try { File.Delete(fil); } catch { }
+                    TaBort(fil, logg);
                     throw new InvalidDataException(fel);
                 }
                 logg($"[UPP] Hämtad {Path.GetFileName(fil)}, {har} byte, sha256 {summa}" + (r.Sha256 != null ? " (stämmer med GitHub)" : ""));
             }
             return fil;
+        }
+
+        private static void TaBort(string fil, Action<string> logg)
+        {
+            try { File.Delete(fil); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                logg($"[UPP] Den felaktiga filen {Path.GetFileName(fil)} gick inte att ta bort: {e.Message}");
+            }
         }
 
         /// <summary>

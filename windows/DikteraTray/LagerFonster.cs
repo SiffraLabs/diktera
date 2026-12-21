@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
+using Diktera.Karna;
 
 namespace DikteraTray
 {
@@ -44,7 +45,7 @@ namespace DikteraTray
         private bool _klickaIgenom;
         private const int GWL_EXSTYLE = -20;
         [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
-        [DllImport("user32.dll")] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)] [DllImport("user32.dll", SetLastError = true)] private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
 
         /// <summary>Släpper igenom musen eller inte (Baren tar emot klick bara när den har en knapp).</summary>
         // Ingen formulärdesigner används; egenskapen sätts bara i koden (WinForms-analysen WFO1000 i .NET 9 och senare).
@@ -59,7 +60,9 @@ namespace DikteraTray
                 if (!IsHandleCreated) return;
                 int stil = GetWindowLong(Handle, GWL_EXSTYLE);
                 stil = value ? stil | WS_EX_TRANSPARENT : stil & ~WS_EX_TRANSPARENT;
-                SetWindowLong(Handle, GWL_EXSTYLE, stil);
+                Marshal.SetLastPInvokeError(0);
+                int forra = SetWindowLong(Handle, GWL_EXSTYLE, stil);
+                Svar.NollKanVaraSvar(forra, "SetWindowLong (klicka igenom)", Marshal.GetLastPInvokeError());
             }
         }
 
@@ -121,7 +124,7 @@ namespace DikteraTray
             }
             finally
             {
-                ReleaseDC(IntPtr.Zero, skarm);
+                Svar.InteNoll(ReleaseDC(IntPtr.Zero, skarm), "ReleaseDC");
                 if (hbm != IntPtr.Zero) { SelectObject(minne, gammal); DeleteObject(hbm); }
                 DeleteDC(minne);
             }

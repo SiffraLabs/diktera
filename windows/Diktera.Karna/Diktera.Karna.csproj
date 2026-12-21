@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Det i Diktera som inte är fönster, ljud eller anrop till Windows. Biblioteket byggs på alla system, så att
+       proven i Diktera.Karna.Tests går att köra var som helst, och varje varning från analysen stoppar bygget. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AssemblyName>Diktera.Karna</AssemblyName>
+    <RootNamespace>Diktera.Karna</RootNamespace>
+    <AnalysisLevel>latest-all</AnalysisLevel>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- Appen publiceras med -r win-x64, som också gäller kärnan; låsfilen har därför Windows-målet med. -->
+    <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(GITHUB_ACTIONS)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Diktera" />
+    <InternalsVisibleTo Include="Diktera.Karna.Tests" />
+  </ItemGroup>
+</Project>
