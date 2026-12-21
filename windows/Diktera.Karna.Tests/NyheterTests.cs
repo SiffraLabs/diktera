@@ -64,6 +64,7 @@ namespace Diktera.Karna.Tests
             string appen = Ur(Path.Combine("windows", "DikteraTray", "DikteraTray.csproj"), "<Version>([^<]+)</Version>");
             Assert.AreEqual(appen, Ur("pyproject.toml", "^version = \"([^\"]+)\""), "pyproject.toml");
             Assert.AreEqual(appen, Ur(Path.Combine("windows", "installer", "Diktera.iss"), "^#define MyAppVersion \"([^\"]+)\""), "Diktera.iss");
+            Assert.AreEqual(appen, Ur(Path.Combine("src", "diktera", "__init__.py"), "^__version__ = \"([^\"]+)\""), "__init__.py");
         }
     }
 }
